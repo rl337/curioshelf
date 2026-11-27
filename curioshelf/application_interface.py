@@ -350,6 +350,61 @@ class ApplicationInterface(ABC):
         """True if we can edit templates (valid project loaded and has templates)"""
         pass
     
+    # CMS (versioned production asset store)
+    @abstractmethod
+    @script_discoverable("cms", "Open a CMS universe repository for this project")
+    def open_cms_universe(
+        self,
+        universe: str,
+        *,
+        repo_root: Optional[Path] = None,
+        principal: str = "rafe.eggleston",
+    ) -> bool:
+        """Open a versioned CMS universe (SQLite + CAS) for browse/media ops."""
+        pass
+
+    @abstractmethod
+    @script_discoverable("cms", "Close the active CMS universe session")
+    def close_cms_universe(self) -> bool:
+        """Drop the active CMS session without touching the game asset project."""
+        pass
+
+    @abstractmethod
+    @script_discoverable("cms", "List records at a CMS ref")
+    def cms_ls(self, rev: str = "main", type: Optional[str] = None) -> Dict[str, Any]:
+        """List CMS records at ``rev`` (optionally filtered by record type)."""
+        pass
+
+    @abstractmethod
+    @script_discoverable("cms", "Show one CMS record or aspect")
+    def cms_show(
+        self, rev: str, record_id: str, aspect: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Show a CMS record (or one aspect) at ``rev``."""
+        pass
+
+    @abstractmethod
+    @script_discoverable("cms", "Add a media file to a CMS branch")
+    def cms_media_add(
+        self,
+        branch: str,
+        record_id: str,
+        file_path: Path,
+        *,
+        mime: Optional[str] = None,
+        role: Optional[str] = None,
+        subject: Optional[str] = None,
+        message: Optional[str] = None,
+    ) -> bool:
+        """Content-address a file into CAS and attach a media record on ``branch``."""
+        pass
+
+    @abstractmethod
+    @script_discoverable("cms", "Whether a CMS universe session is active")
+    def is_cms_open(self) -> bool:
+        """True when ``open_cms_universe`` has an active session."""
+        pass
+
     # UI State Management
     @abstractmethod
     def get_ui_state(self) -> Dict[str, bool]:

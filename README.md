@@ -1,8 +1,18 @@
-# CurioShelf V2
+# CurioShelf
 
-A visual asset manager for 2D games built with Python and PySide6.
+Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
+2D game-asset workflow (sources / slices / templates / objects) with PySide6.
 
 ## Features
+
+### CMS (production)
+
+- Content-addressed media (CAS) and per-universe versioned repositories
+- Ops registry: ingest, refs/log/diff, edit, media-add, promote/staging, drop/gc, checkout/export
+- Host projects register extension ops (FOLK: tempest `run`, lockplan, render)
+- Scriptable / headless via `CmsSession` and `ApplicationInterface` CMS methods
+
+### Game asset mode
 
 - Import and tag large SVG or raster source files
 - **View-based slice creation** with 1:1 correspondence between views and slices
@@ -11,6 +21,10 @@ A visual asset manager for 2D games built with Python and PySide6.
 - Visual feedback on object completeness
 - Clean JSON metadata storage
 - Export functionality for sprite frames and spritesheets
+
+### Project modes
+
+`curioshelf.json` `mode`: `game` (default), `cms`, or `both` (game dirs + `c23s/` + `media/cas/`).
 
 ## What's New in V2
 

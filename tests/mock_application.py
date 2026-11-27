@@ -344,6 +344,61 @@ class MockCurioShelfApplication(ApplicationInterface):
         emit_info_message(f"Mock: Assets exported to {output_path}", "mock_application")
         
         return True
+
+    # CMS
+    def open_cms_universe(
+        self,
+        universe: str,
+        *,
+        repo_root: Optional[Path] = None,
+        principal: str = "rafe.eggleston",
+    ) -> bool:
+        self._cms_open = True
+        self._cms_universe = universe
+        self.operations_performed.append(
+            {"operation": "open_cms_universe", "universe": universe, "principal": principal}
+        )
+        return True
+
+    def close_cms_universe(self) -> bool:
+        was = getattr(self, "_cms_open", False)
+        self._cms_open = False
+        self._cms_universe = None
+        return was
+
+    def cms_ls(self, rev: str = "main", type: Optional[str] = None) -> Dict[str, Any]:
+        return {} if not getattr(self, "_cms_open", False) else {"mock:record": {"type": type or "any"}}
+
+    def cms_show(
+        self, rev: str, record_id: str, aspect: Optional[str] = None
+    ) -> Dict[str, Any]:
+        return {"id": record_id, "rev": rev, "aspect": aspect}
+
+    def cms_media_add(
+        self,
+        branch: str,
+        record_id: str,
+        file_path: Path,
+        *,
+        mime: Optional[str] = None,
+        role: Optional[str] = None,
+        subject: Optional[str] = None,
+        message: Optional[str] = None,
+    ) -> bool:
+        if not getattr(self, "_cms_open", False):
+            return False
+        self.operations_performed.append(
+            {
+                "operation": "cms_media_add",
+                "branch": branch,
+                "record_id": record_id,
+                "file": str(file_path),
+            }
+        )
+        return True
+
+    def is_cms_open(self) -> bool:
+        return bool(getattr(self, "_cms_open", False))
     
     # State Queries
     def is_project_loaded(self) -> bool:

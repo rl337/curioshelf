@@ -50,6 +50,7 @@ class CurioShelfApplicationImpl(ApplicationInterface):
         self._objects_count = 0
         self.current_project_path: Optional[Path] = None
         self._templates_count = 0
+        self._cms_session = None  # Optional[CmsSession]
         
         # Setup initial state
         self._update_application_state()
@@ -427,6 +428,86 @@ class CurioShelfApplicationImpl(ApplicationInterface):
         # TODO: Implement actual export logic
         self.emit_event("assets_exported", {"output_path": str(output_path)})
         return True
+
+    # CMS (versioned production asset store)
+    def open_cms_universe(
+        self,
+        universe: str,
+        *,
+        repo_root: Optional[Path] = None,
+        principal: str = "rafe.eggleston",
+    ) -> bool:
+        from curioshelf.cms_session import CmsSession
+
+        root = Path(repo_root) if repo_root else self.current_project_path
+        if root is None:
+            self.logger.error("open_cms_universe: no repo_root or loaded project path")
+            return False
+        try:
+            self._cms_session = CmsSession.open(
+                repo_root=root, universe=universe, principal=principal
+            )
+            self.emit_event("cms_opened", {"universe": universe, "repo_root": str(root)})
+            return True
+        except Exception as exc:
+            self.logger.error("open_cms_universe failed: %s", exc)
+            emit_error_message(f"CMS open failed: {exc}")
+            return False
+
+    def close_cms_universe(self) -> bool:
+        if self._cms_session is None:
+            return False
+        self._cms_session = None
+        self.emit_event("cms_closed", {})
+        return True
+
+    def cms_ls(self, rev: str = "main", type: Optional[str] = None) -> Dict[str, Any]:
+        if self._cms_session is None:
+            return {}
+        return self._cms_session.ls(rev, type=type)
+
+    def cms_show(
+        self, rev: str, record_id: str, aspect: Optional[str] = None
+    ) -> Dict[str, Any]:
+        if self._cms_session is None:
+            return {}
+        r = self._cms_session.run("show", rev=rev, record_id=record_id, aspect=aspect)
+        return r.data if r.ok else {}
+
+    def cms_media_add(
+        self,
+        branch: str,
+        record_id: str,
+        file_path: Path,
+        *,
+        mime: Optional[str] = None,
+        role: Optional[str] = None,
+        subject: Optional[str] = None,
+        message: Optional[str] = None,
+    ) -> bool:
+        if self._cms_session is None:
+            self.logger.warning("cms_media_add: no CMS session")
+            return False
+        r = self._cms_session.media_add(
+            branch=branch,
+            record_id=record_id,
+            file=file_path,
+            mime=mime,
+            role=role,
+            subject=subject,
+            message=message,
+        )
+        if r.ok:
+            self.emit_event(
+                "cms_media_added",
+                {"branch": branch, "record_id": record_id, "file": str(file_path)},
+            )
+        else:
+            emit_error_message(r.stderr or str(r.data))
+        return r.ok
+
+    def is_cms_open(self) -> bool:
+        return self._cms_session is not None
     
     # State Queries
     def is_project_loaded(self) -> bool:

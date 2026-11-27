@@ -36,48 +36,67 @@ class ProjectMetadata:
 
 @dataclass
 class ProjectStructure:
-    """Defines the structure of a CurioShelf project"""
+    """Defines the structure of a CurioShelf project.
+
+    ``mode``:
+      - ``game`` — Source/Object/Template JSON asset workflow (default)
+      - ``cms`` — versioned universe repository + CAS
+      - ``both`` — game dirs plus CMS roots for production media
+    """
+
     metadata: ProjectMetadata
     sources_dir: str = "sources"
     templates_dir: str = "templates"
     objects_dir: str = "objects"
     build_dir: str = "build"
     config_dir: str = "config"
-    
+    mode: str = "game"  # game | cms | both
+    universe_id: Optional[str] = None
+    c23s_root: str = "c23s"
+    cas_root: str = "media/cas"
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization"""
         return {
             "metadata": asdict(self.metadata),
+            "mode": self.mode,
+            "universe_id": self.universe_id,
             "directories": {
                 "sources": self.sources_dir,
                 "templates": self.templates_dir,
                 "objects": self.objects_dir,
                 "build": self.build_dir,
-                "config": self.config_dir
-            }
+                "config": self.config_dir,
+                "c23s": self.c23s_root,
+                "cas": self.cas_root,
+            },
         }
-    
+
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> 'ProjectStructure':
+    def from_dict(cls, data: Dict[str, Any]) -> "ProjectStructure":
         """Create from dictionary (JSON deserialization)"""
         metadata_data = data["metadata"].copy()
-        
+
         # Handle field name differences between ProjectInfo and ProjectMetadata
         if "created_at" in metadata_data:
             metadata_data["created"] = metadata_data.pop("created_at")
         if "modified_at" in metadata_data:
             metadata_data["modified"] = metadata_data.pop("modified_at")
-        
+
         metadata = ProjectMetadata(**metadata_data)
         directories = data.get("directories", {})
-        
+
         return cls(
             metadata=metadata,
             sources_dir=directories.get("sources", "sources"),
             templates_dir=directories.get("templates", "templates"),
             objects_dir=directories.get("objects", "objects"),
             build_dir=directories.get("build", "build"),
-            config_dir=directories.get("config", "config")
+            config_dir=directories.get("config", "config"),
+            mode=data.get("mode", "game"),
+            universe_id=data.get("universe_id"),
+            c23s_root=directories.get("c23s", "c23s"),
+            cas_root=directories.get("cas", "media/cas"),
         )
 
 
@@ -101,10 +120,18 @@ class ProjectStructureManager:
             with open(config_path, 'w') as f:
                 json.dump(structure.to_dict(), f, indent=2)
             
-            # Create directory structure
-            for dir_name in [structure.sources_dir, structure.templates_dir, 
-                           structure.objects_dir, structure.build_dir, structure.config_dir]:
+            # Create directory structure (game asset dirs always; CMS roots when mode uses CMS)
+            for dir_name in [
+                structure.sources_dir,
+                structure.templates_dir,
+                structure.objects_dir,
+                structure.build_dir,
+                structure.config_dir,
+            ]:
                 (project_path / dir_name).mkdir(exist_ok=True)
+            if structure.mode in ("cms", "both"):
+                (project_path / structure.c23s_root / "universes").mkdir(parents=True, exist_ok=True)
+                (project_path / structure.cas_root).mkdir(parents=True, exist_ok=True)
             
             # Create .gitignore for the project
             gitignore_path = project_path / ".gitignore"
