@@ -252,6 +252,26 @@ class ConcreteTestApplicationImpl(ApplicationInterface):
             "output_path": str(output_path)
         })
         return True
+
+    def open_cms_universe(self, universe: str, *, repo_root=None, principal: str = "rafe.eggleston") -> bool:
+        self._cms_open = True
+        return True
+
+    def close_cms_universe(self) -> bool:
+        self._cms_open = False
+        return True
+
+    def cms_ls(self, rev: str = "main", type=None):
+        return {}
+
+    def cms_show(self, rev: str, record_id: str, aspect=None):
+        return {}
+
+    def cms_media_add(self, branch: str, record_id: str, file_path, *, mime=None, role=None, subject=None, message=None) -> bool:
+        return bool(getattr(self, "_cms_open", False))
+
+    def is_cms_open(self) -> bool:
+        return bool(getattr(self, "_cms_open", False))
     
     def get_sources(self) -> List[str]:
         """Get a list of all source assets in the current project.
