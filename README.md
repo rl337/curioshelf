@@ -36,27 +36,40 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
 
 ## Installation
 
-1. Install Python 3.8 or higher
+1. Install Python 3.9 or higher
 2. Install Poetry: https://python-poetry.org/docs/#installation
 3. Install dependencies:
    ```bash
    poetry install
+   # Web UI (recommended):
+   poetry install -E web
+   # Optional Qt desktop UI:
+   poetry install -E gui
+   ```
+
+   Or with pip from a host venv:
+   ```bash
+   pip install -e '.[web]'
    ```
 
 ## Usage
 
-Run the application:
+### Web UI (REST + JS)
+
+Instrumentable browser UI and OpenAPI surface (agents use the same `/api/v1/*` routes):
+
 ```bash
-# Using Poetry
-poetry run python main.py
+curioshelf-web --port 8787
+# or
+python -m curioshelf.web.server --port 8787
+```
 
-# Or install and run directly
-poetry install
-poetry run curioshelf
+Open http://127.0.0.1:8787/ — tabs mirror the desktop app (Project, Sources, Templates, Objects) plus **CMS** (universe open / ls / show / execute op). Docs: http://127.0.0.1:8787/docs
 
-# Or activate the virtual environment
-poetry shell
-python main.py
+### Desktop (optional Qt)
+
+```bash
+poetry run curioshelf --run-for-real --ui qt
 ```
 
 ### Basic Workflow (V2)
