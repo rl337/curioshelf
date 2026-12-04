@@ -584,6 +584,20 @@ class C23s(
             written += 1
         return {"ok": True, "edges_touched": written, "story": "EA-16"}
 
+    def list_entities(self, *, kind: str | None = None) -> list[dict[str, Any]]:
+        """Return checkout ``entities`` rows (after ``checkout``), optional kind filter."""
+        with self._conn() as conn:
+            if kind:
+                rows = conn.execute(
+                    "SELECT * FROM entities WHERE kind=? ORDER BY kind, entity_id",
+                    (kind,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM entities ORDER BY kind, entity_id"
+                ).fetchall()
+        return [row_to_dict(r) for r in rows]  # type: ignore[misc]
+
     def get_entity(self, entity_id: str) -> dict[str, Any] | None:
         with self._conn() as conn:
             return row_to_dict(

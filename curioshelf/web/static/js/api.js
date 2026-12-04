@@ -29,6 +29,15 @@ async function request(method, path, body) {
   return data;
 }
 
+function qs(params) {
+  const parts = [];
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v === undefined || v === null || v === "") continue;
+    parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+  }
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
 export const api = {
   health: () => request("GET", "/health"),
   status: () => request("GET", "/status"),
@@ -45,14 +54,25 @@ export const api = {
   templates: () => request("GET", "/templates"),
   createTemplate: (body) => request("POST", "/templates", body),
   cmsOpen: (body) => request("POST", "/cms/open", body),
+  cmsOpenRun: (body) => request("POST", "/cms/open-run", body),
   cmsClose: () => request("POST", "/cms/close"),
   cmsLs: (body) => request("POST", "/cms/ls", body),
   cmsShow: (body) => request("POST", "/cms/show", body),
   cmsMediaAdd: (body) => request("POST", "/cms/media-add", body),
   cmsOps: () => request("GET", "/cms/ops"),
   cmsExecute: (body) => request("POST", "/cms/execute", body),
-  cmsUniverses: (repo_root) => {
-    const q = repo_root ? `?repo_root=${encodeURIComponent(repo_root)}` : "";
-    return request("GET", `/cms/universes${q}`);
-  },
+  cmsUniverses: (repo_root) => request("GET", `/cms/universes${qs({ repo_root })}`),
+  cmsEntities: (params) => request("GET", `/cms/entities${qs(params)}`),
+  cmsEntity: (id, rev = "main") =>
+    request("GET", `/cms/entities/${encodeURIComponent(id)}${qs({ rev })}`),
+  cmsRefs: (params) => request("GET", `/cms/refs${qs(params)}`),
+  cmsWorkAreas: () => request("GET", "/cms/work-areas"),
+  cmsRuns: (repo_root) => request("GET", `/cms/runs${qs({ repo_root })}`),
+  /** Studio desk verbs — same surface as StudioHarness (no Chromium). */
+  studioObserve: () => request("GET", "/studio/observe"),
+  studioVerbs: () => request("GET", "/studio/verbs"),
+  studioDo: (verb, params = {}) => request("POST", "/studio/do", { verb, params }),
+  toolsList: (group) => request("GET", `/tools${qs({ group })}`),
+  toolsExecute: (name, params = {}) =>
+    request("POST", "/tools/execute", { name, params }),
 };

@@ -140,47 +140,47 @@ def main():
     # Configure logging first
     configure_logging(debug=args.debug, verbose=args.verbose)
     
-    # Handle generate_samples command
+    # Handle generate_samples command — same registry as StudioDesk.run_tool
     if args.command == 'generate_samples':
+        from curioshelf.tools import execute as tool_execute
+
         if args.sprite_sheet:
-            from .sprite_generator import generate_sprite_sheet
             print(f"Generating sprite sheet...")
             print(f"Output directory: {args.output_dir}")
             print(f"Frames per animation: {args.count}")
             print(f"Sprite size: {args.width}x{args.height}")
             print(f"Mode: Single sprite sheet with all color variations")
-            
-            try:
-                generate_sprite_sheet(
-                    output_dir=args.output_dir,
-                    frames_per_animation=args.count,
-                    sprite_width=args.width,
-                    sprite_height=args.height
-                )
-                print("Sprite sheet generated successfully!")
-            except Exception as e:
-                print(f"Error generating sprite sheet: {e}")
-                sys.exit(1)
+            result = tool_execute(
+                "sprites.generate_sheet",
+                {
+                    "output_dir": args.output_dir,
+                    "frames_per_animation": args.count,
+                    "sprite_width": args.width,
+                    "sprite_height": args.height,
+                },
+            )
         else:
-            from .sprite_generator import generate_sample_sprites
             print(f"Generating individual sample sprites...")
             print(f"Output directory: {args.output_dir}")
             print(f"Count per animation: {args.count}")
             print(f"Sprite size: {args.width}x{args.height}")
             print(f"Color: {args.color}")
-            
-            try:
-                generate_sample_sprites(
-                    output_dir=args.output_dir,
-                    count=args.count,
-                    width=args.width,
-                    height=args.height,
-                    color=args.color
-                )
-                print("Sample sprites generated successfully!")
-            except Exception as e:
-                print(f"Error generating samples: {e}")
-                sys.exit(1)
+            result = tool_execute(
+                "sprites.generate_samples",
+                {
+                    "output_dir": args.output_dir,
+                    "count": args.count,
+                    "width": args.width,
+                    "height": args.height,
+                    "color": args.color,
+                },
+            )
+        if result.stdout:
+            print(result.stdout, end="")
+        if not result.ok:
+            print(result.stderr or "tool failed", file=sys.stderr)
+            sys.exit(result.code or 1)
+        print("Done.")
         return
     
     # Override UI backend if debug-ui flag is set

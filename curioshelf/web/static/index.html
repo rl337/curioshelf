@@ -3,150 +3,188 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CurioShelf</title>
+  <title>CurioShelf Studio</title>
   <link rel="stylesheet" href="/static/css/app.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
 </head>
 <body>
-  <div class="app" id="app">
-    <header class="topbar">
-      <div class="brand" data-testid="brand">CurioShelf</div>
-      <div class="status" id="status-bar" data-testid="status-bar">No project</div>
-      <nav class="top-actions" aria-label="Project">
-        <button type="button" data-testid="btn-refresh" id="btn-refresh">Refresh</button>
-      </nav>
+  <div class="studio" id="app" data-testid="studio">
+    <header class="navbar" data-testid="navbar">
+      <div class="navbar-left">
+        <button type="button" class="workspace" id="btn-workspace" data-testid="btn-workspace" title="Switch universe">
+          <span class="workspace-mark" aria-hidden="true"></span>
+          <span class="workspace-title" id="workspace-title">CurioShelf</span>
+          <span class="workspace-chevron" aria-hidden="true">▾</span>
+        </button>
+        <nav class="tool-nav" aria-label="Tools">
+          <button type="button" class="tool active" data-tool="structure" data-testid="tool-structure">Structure</button>
+          <button type="button" class="tool" data-tool="media" data-testid="tool-media">Media</button>
+          <button type="button" class="tool" data-tool="runs" data-testid="tool-runs">Runs</button>
+          <button type="button" class="tool" data-tool="editorial" data-testid="tool-editorial">Editorial</button>
+          <button type="button" class="tool" data-tool="interactive" data-testid="tool-interactive">Interactive</button>
+          <button type="button" class="tool" data-tool="ops" data-testid="tool-ops">Ops</button>
+        </nav>
+      </div>
+      <div class="navbar-right">
+        <button type="button" class="icon-btn" id="btn-search" data-testid="btn-search" title="Search (⌘K)">Search</button>
+        <button type="button" class="icon-btn" id="btn-refresh" data-testid="btn-refresh" title="Refresh">Refresh</button>
+        <span class="principal" id="principal-chip" data-testid="principal-chip">—</span>
+      </div>
     </header>
 
-    <nav class="tabs" role="tablist" aria-label="Main">
-      <button type="button" class="tab active" role="tab" data-tab="project" data-testid="tab-project">Project</button>
-      <button type="button" class="tab" role="tab" data-tab="sources" data-testid="tab-sources">Sources</button>
-      <button type="button" class="tab" role="tab" data-tab="templates" data-testid="tab-templates">Templates</button>
-      <button type="button" class="tab" role="tab" data-tab="objects" data-testid="tab-objects">Objects</button>
-      <button type="button" class="tab" role="tab" data-tab="cms" data-testid="tab-cms">CMS</button>
-    </nav>
-
-    <main class="panels">
-      <!-- Project -->
-      <section class="panel active" id="panel-project" data-testid="panel-project" role="tabpanel">
-        <h1>Project</h1>
-        <p class="lede">Create or open a CurioShelf project. Mode <code>both</code> keeps game asset dirs and CMS roots.</p>
-        <div class="split">
-          <form id="form-create" class="stack" data-testid="form-create">
-            <h2>Create</h2>
-            <label>Name <input name="name" required data-testid="create-name" /></label>
-            <label>Path (optional) <input name="path" data-testid="create-path" placeholder="~/CurioShelfProjects/…" /></label>
-            <label>Author <input name="author" data-testid="create-author" /></label>
-            <label>Mode
-              <select name="mode" data-testid="create-mode">
-                <option value="game">game</option>
-                <option value="cms">cms</option>
-                <option value="both" selected>both</option>
-              </select>
-            </label>
-            <label>Universe id (optional) <input name="universe_id" data-testid="create-universe" /></label>
-            <button type="submit" data-testid="btn-create">Create project</button>
-          </form>
-          <form id="form-open" class="stack" data-testid="form-open">
-            <h2>Open</h2>
-            <label>Project path <input name="path" required data-testid="open-path" /></label>
-            <button type="submit" data-testid="btn-open">Open project</button>
-            <div class="row">
-              <button type="button" id="btn-save" data-testid="btn-save">Save</button>
-              <button type="button" id="btn-close" data-testid="btn-close" class="danger">Close</button>
-            </div>
-          </form>
+    <!-- Workspace / connect popover -->
+    <div class="popover" id="workspace-popover" data-testid="workspace-popover" hidden>
+      <form id="form-cms-open" class="popover-form" data-testid="form-cms-open">
+        <h2>Open universe</h2>
+        <p class="hint">Universe is the CurioShelf project (Sanity workspace analogue).</p>
+        <label>Repo root
+          <input name="repo_root" data-testid="cms-repo" value="/Users/richard/dev/finder-of-lost-keys" />
+        </label>
+        <label>Universe
+          <input name="universe" required list="universe-names" data-testid="cms-universe" value="folk" />
+        </label>
+        <datalist id="universe-names"></datalist>
+        <label>Principal
+          <input name="principal" value="rafe.eggleston" data-testid="cms-principal" />
+        </label>
+        <label>Rev
+          <input name="rev" value="main" data-testid="entities-rev" id="global-rev" />
+        </label>
+        <div class="popover-actions">
+          <button type="button" class="btn-ghost" id="btn-cms-list-uni" data-testid="btn-cms-list-uni">List universes</button>
+          <button type="submit" class="btn-primary" data-testid="btn-cms-open">Open</button>
         </div>
-        <pre class="log" id="project-log" data-testid="project-log"></pre>
-      </section>
+        <div class="universe-chips" id="universes-list" data-testid="universes-list"></div>
+        <button type="button" class="btn-danger-text" id="btn-cms-close" data-testid="btn-cms-close">Close universe</button>
+      </form>
+    </div>
 
-      <!-- Sources -->
-      <section class="panel" id="panel-sources" data-testid="panel-sources" role="tabpanel" hidden>
-        <h1>Sources</h1>
-        <p class="lede">Import source images into the loaded project.</p>
-        <form id="form-import" class="row" data-testid="form-import">
-          <label class="grow">File path <input name="file_path" required data-testid="import-path" placeholder="/path/to/sheet.png" /></label>
-          <button type="submit" data-testid="btn-import">Import</button>
-        </form>
-        <div class="table-wrap">
-          <table data-testid="sources-table">
-            <thead><tr><th>ID</th><th>Path</th><th>Type</th><th>Size</th><th>Slices</th></tr></thead>
-            <tbody id="sources-body"></tbody>
-          </table>
-        </div>
-      </section>
+    <div class="search-overlay" id="search-overlay" hidden data-testid="search-overlay">
+      <div class="search-dialog">
+        <input id="search-input" data-testid="search-input" placeholder="Search entities…" autocomplete="off" />
+        <ul id="search-results" data-testid="search-results"></ul>
+      </div>
+    </div>
 
-      <!-- Templates -->
-      <section class="panel" id="panel-templates" data-testid="panel-templates" role="tabpanel" hidden>
-        <h1>Templates</h1>
-        <p class="lede">Required views for object completeness (1:1 with slices).</p>
-        <form id="form-template" class="stack" data-testid="form-template">
-          <label>Name <input name="name" required data-testid="template-name" /></label>
-          <label>Description <input name="description" data-testid="template-description" /></label>
-          <label>Required views (comma-separated)
-            <input name="required_views" value="front, back, left, right" data-testid="template-views" />
-          </label>
-          <button type="submit" data-testid="btn-template">Create template</button>
-        </form>
-        <div class="cards" id="templates-list" data-testid="templates-list"></div>
-      </section>
-
-      <!-- Objects -->
-      <section class="panel" id="panel-objects" data-testid="panel-objects" role="tabpanel" hidden>
-        <h1>Objects</h1>
-        <p class="lede">Create objects, assign templates, track missing views.</p>
-        <form id="form-object" class="row" data-testid="form-object">
-          <label>Name <input name="name" required data-testid="object-name" /></label>
-          <label>Template
-            <select name="template_name" id="object-template" data-testid="object-template">
-              <option value="">— none —</option>
-            </select>
-          </label>
-          <button type="submit" data-testid="btn-object">Create object</button>
-        </form>
-        <div class="cards" id="objects-list" data-testid="objects-list"></div>
-      </section>
-
-      <!-- CMS -->
-      <section class="panel" id="panel-cms" data-testid="panel-cms" role="tabpanel" hidden>
-        <h1>CMS</h1>
-        <p class="lede">Versioned universe repositories (FOLK c23s via curioshelf). Instrumentable ops share the CLI registry.</p>
-        <form id="form-cms-open" class="stack" data-testid="form-cms-open">
-          <label>Repo root <input name="repo_root" data-testid="cms-repo" placeholder="/Users/…/finder-of-lost-keys" /></label>
-          <label>Universe <input name="universe" required data-testid="cms-universe" placeholder="folk" /></label>
-          <label>Principal <input name="principal" value="rafe.eggleston" data-testid="cms-principal" /></label>
-          <div class="row">
-            <button type="submit" data-testid="btn-cms-open">Open universe</button>
-            <button type="button" id="btn-cms-close" data-testid="btn-cms-close" class="danger">Close</button>
-            <button type="button" id="btn-cms-list-uni" data-testid="btn-cms-list-uni">List universes</button>
+    <!-- Structure tool: Sanity-style collapsible panes -->
+    <main class="tool-root" id="tool-structure" data-testid="tool-panel-structure">
+      <div class="panes" id="structure-panes">
+        <section class="pane pane-structure" id="pane-structure" data-testid="pane-structure">
+          <header class="pane-header">
+            <h1>Content</h1>
+          </header>
+          <div class="pane-body">
+            <ul class="structure-list" id="structure-list" data-testid="structure-list"></ul>
           </div>
-        </form>
-        <form id="form-cms-ls" class="row" data-testid="form-cms-ls">
-          <label>Rev <input name="rev" value="main" data-testid="cms-rev" /></label>
-          <label>Type filter <input name="type" data-testid="cms-type" placeholder="media / source / …" /></label>
-          <button type="submit" data-testid="btn-cms-ls">List records</button>
-        </form>
-        <form id="form-cms-show" class="row" data-testid="form-cms-show">
-          <label>Rev <input name="rev" value="main" data-testid="cms-show-rev" /></label>
-          <label class="grow">Record id <input name="record_id" required data-testid="cms-record" /></label>
-          <button type="submit" data-testid="btn-cms-show">Show</button>
-        </form>
-        <form id="form-cms-op" class="stack" data-testid="form-cms-op">
-          <h2>Execute op</h2>
-          <label>Op name <input name="name" list="cms-op-names" data-testid="cms-op-name" placeholder="refs" /></label>
-          <datalist id="cms-op-names"></datalist>
-          <label>Params JSON <textarea name="params" rows="3" data-testid="cms-op-params">{}</textarea></label>
-          <button type="submit" data-testid="btn-cms-op">Execute</button>
-        </form>
-        <pre class="log" id="cms-log" data-testid="cms-log"></pre>
-      </section>
+        </section>
+
+        <section class="pane pane-list" id="pane-list" data-testid="pane-list" hidden>
+          <header class="pane-header">
+            <button type="button" class="pane-collapse" data-collapse="pane-list" title="Collapse" aria-label="Collapse list">‹</button>
+            <h1 id="list-title">Documents</h1>
+            <span class="pane-count" id="list-count"></span>
+          </header>
+          <div class="pane-toolbar">
+            <input type="search" id="list-filter" data-testid="list-filter" placeholder="Search list" />
+          </div>
+          <div class="pane-body">
+            <ul class="doc-list" id="doc-list" data-testid="doc-list"></ul>
+            <p class="pane-empty" id="list-empty" hidden>No documents</p>
+          </div>
+        </section>
+
+        <section class="pane pane-document" id="pane-document" data-testid="pane-document" hidden>
+          <header class="pane-header doc-header">
+            <button type="button" class="pane-collapse" data-collapse="pane-document" title="Collapse" aria-label="Collapse document">‹</button>
+            <div class="doc-header-main">
+              <span class="doc-type" id="doc-type"></span>
+              <div class="doc-status-row">
+                <span class="status-chip" id="doc-status">checkout</span>
+                <span class="meta" id="doc-edge-summary"></span>
+              </div>
+            </div>
+          </header>
+          <div class="pane-body doc-body" id="doc-body">
+            <p class="pane-empty">Select a document</p>
+          </div>
+          <footer class="doc-footer" id="doc-footer" hidden>
+            <span class="meta" id="doc-id-foot"></span>
+            <button type="button" class="btn-publish" id="btn-canonical" data-testid="btn-canonical" disabled title="Promote coming soon">Canonical</button>
+          </footer>
+        </section>
+      </div>
     </main>
 
-    <footer class="foot">
-      <span>REST <a href="/docs" data-testid="link-docs">/docs</a> · instrument via <code>/api/v1/*</code></span>
-      <span id="toast" data-testid="toast"></span>
-    </footer>
+    <main class="tool-root" id="tool-media" hidden data-testid="tool-panel-media">
+      <div class="single-pane">
+        <header class="pane-header"><h1>Media</h1></header>
+        <p class="lede">CAS media library + product tools (sprite generation via <code>sprites.*</code>). Browse/attach deepens in Phase B; tools run through StudioDesk / <code>/api/v1/tools</code>.</p>
+        <div id="media-body" class="pane-body"></div>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-runs" hidden data-testid="tool-panel-runs">
+      <div class="panes">
+        <section class="pane pane-list grow">
+          <header class="pane-header">
+            <h1>Runs</h1>
+            <button type="button" class="btn-ghost" id="btn-runs-load" data-testid="btn-runs-load">Reload</button>
+          </header>
+          <p class="pane-hint" id="runs-summary" data-testid="runs-summary"></p>
+          <div class="pane-body">
+            <h2 class="pane-sub">Comic / VD</h2>
+            <ul class="doc-list" id="runs-comic" data-testid="runs-comic"></ul>
+            <h2 class="pane-sub">Ingest roots</h2>
+            <ul class="doc-list" id="runs-ingest" data-testid="runs-ingest"></ul>
+            <h2 class="pane-sub">Checkpoints</h2>
+            <ul class="doc-list" id="runs-folk" data-testid="runs-folk"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-editorial" hidden data-testid="tool-panel-editorial">
+      <div class="single-pane">
+        <header class="pane-header"><h1>Editorial</h1></header>
+        <p class="lede">Video + copy peer pillar (Sanity desk analogue for publishable content). Phase B — use Structure for entities today.</p>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-interactive" hidden data-testid="tool-panel-interactive">
+      <div class="single-pane">
+        <header class="pane-header"><h1>Interactive</h1></header>
+        <p class="lede">Game / dialogue / quest graphs. Phase B — walk edges from Structure documents for now.</p>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-ops" hidden data-testid="tool-panel-ops">
+      <div class="single-pane ops-pane">
+        <header class="pane-header"><h1>Ops</h1></header>
+        <p class="lede">Power-user CMS console (same registry as CLI).</p>
+        <form id="form-cms-ls" class="inline-form" data-testid="form-cms-ls">
+          <label>Rev <input name="rev" value="main" data-testid="cms-rev" /></label>
+          <label>Type <input name="type" data-testid="cms-type" placeholder="agent / media / …" /></label>
+          <button type="submit" class="btn-ghost" data-testid="btn-cms-ls">List records</button>
+        </form>
+        <form id="form-cms-show" class="inline-form" data-testid="form-cms-show">
+          <label>Rev <input name="rev" value="main" data-testid="cms-show-rev" /></label>
+          <label class="grow">Record <input name="record_id" required data-testid="cms-record" /></label>
+          <button type="submit" class="btn-ghost" data-testid="btn-cms-show">Show</button>
+        </form>
+        <form id="form-cms-op" class="stack-form" data-testid="form-cms-op">
+          <label>Op <input name="name" list="cms-op-names" data-testid="cms-op-name" placeholder="refs" /></label>
+          <datalist id="cms-op-names"></datalist>
+          <label>Params <textarea name="params" rows="3" data-testid="cms-op-params">{}</textarea></label>
+          <button type="submit" class="btn-primary" data-testid="btn-cms-op">Execute</button>
+        </form>
+        <pre class="ops-log" id="cms-log" data-testid="cms-log"></pre>
+        <p class="meta"><a href="/docs" data-testid="link-docs">OpenAPI /docs</a></p>
+      </div>
+    </main>
+
+    <div class="toast" id="toast" data-testid="toast" hidden></div>
   </div>
   <script type="module" src="/static/js/app.js"></script>
 </body>

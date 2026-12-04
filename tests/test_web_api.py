@@ -100,4 +100,21 @@ def test_index_served(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "CurioShelf" in r.text
-    assert 'data-testid="tab-cms"' in r.text
+    assert 'data-testid="studio"' in r.text
+    assert 'data-testid="tool-structure"' in r.text
+    assert 'data-testid="tool-runs"' in r.text
+    assert 'data-testid="pane-structure"' in r.text
+    assert 'data-testid="pane-list"' in r.text
+    assert 'data-testid="pane-document"' in r.text
+
+
+def test_cms_graph_browse_requires_open(client):
+    r = client.get("/api/v1/cms/entities")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert body["entities"] == []
+
+    r = client.get("/api/v1/cms/runs", params={"repo_root": "/tmp"})
+    assert r.status_code == 200
+    assert "runs" in r.json()

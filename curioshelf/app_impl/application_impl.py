@@ -51,6 +51,7 @@ class CurioShelfApplicationImpl(ApplicationInterface):
         self.current_project_path: Optional[Path] = None
         self._templates_count = 0
         self._cms_session = None  # Optional[CmsSession]
+        self._cms_run_id = None  # Optional[str] when opened via comic run isolate
         
         # Setup initial state
         self._update_application_state()
@@ -447,6 +448,7 @@ class CurioShelfApplicationImpl(ApplicationInterface):
             self._cms_session = CmsSession.open(
                 repo_root=root, universe=universe, principal=principal
             )
+            self._cms_run_id = None
             self.emit_event("cms_opened", {"universe": universe, "repo_root": str(root)})
             return True
         except Exception as exc:
@@ -454,10 +456,53 @@ class CurioShelfApplicationImpl(ApplicationInterface):
             emit_error_message(f"CMS open failed: {exc}")
             return False
 
+    def open_cms_run(
+        self,
+        run_id: str,
+        *,
+        repo_root: Optional[Path] = None,
+        principal: str = "rafe.eggleston",
+    ) -> bool:
+        """Open ``production/comic/runs/<run_id>/c23s`` as the active CMS graph."""
+        from curioshelf.cms_session import CmsSession
+
+        root = Path(repo_root) if repo_root else self.current_project_path
+        if root is None:
+            self.logger.error("open_cms_run: no repo_root or loaded project path")
+            return False
+        run_dir = root / "production" / "comic" / "runs" / run_id
+        candidates = [
+            run_dir / "c23s" / "c23s.sqlite",
+            run_dir / "c23s.sqlite",
+        ]
+        db = next((p for p in candidates if p.is_file()), None)
+        if db is None:
+            self.logger.error("open_cms_run: no c23s.sqlite under %s", run_dir)
+            emit_error_message(f"No c23s DB for run {run_id}")
+            return False
+        try:
+            self._cms_session = CmsSession.open(
+                repo_root=root,
+                db=db,
+                universe=run_id,
+                principal=principal,
+            )
+            self._cms_run_id = run_id
+            self.emit_event(
+                "cms_opened",
+                {"universe": run_id, "run_id": run_id, "db": str(db), "repo_root": str(root)},
+            )
+            return True
+        except Exception as exc:
+            self.logger.error("open_cms_run failed: %s", exc)
+            emit_error_message(f"CMS run open failed: {exc}")
+            return False
+
     def close_cms_universe(self) -> bool:
         if self._cms_session is None:
             return False
         self._cms_session = None
+        self._cms_run_id = None
         self.emit_event("cms_closed", {})
         return True
 

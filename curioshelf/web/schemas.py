@@ -58,6 +58,14 @@ class CmsOpen(BaseModel):
     principal: str = "rafe.eggleston"
 
 
+class CmsOpenRun(BaseModel):
+    """Open a comic/VD run isolate DB as the active graph (universe project view)."""
+
+    run_id: str
+    repo_root: Optional[str] = None
+    principal: str = "rafe.eggleston"
+
+
 class CmsLs(BaseModel):
     rev: str = "main"
     type: Optional[str] = None
@@ -81,6 +89,20 @@ class CmsMediaAdd(BaseModel):
 
 class CmsOp(BaseModel):
     """Generic CMS op for instrumentation (same registry as CLI/harness)."""
+
+    name: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class StudioDo(BaseModel):
+    """Studio chrome verb — same surface as StudioHarness / the browser desk."""
+
+    verb: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolExecute(BaseModel):
+    """Run a registered CurioShelf tool (sprites.generate_sheet, …)."""
 
     name: str
     params: dict[str, Any] = Field(default_factory=dict)

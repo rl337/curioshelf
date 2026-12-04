@@ -13,14 +13,17 @@ from curioshelf.web.schemas import (
     CmsMediaAdd,
     CmsOp,
     CmsOpen,
+    CmsOpenRun,
     CmsShow,
     ObjectCreate,
     ProjectCreate,
     ProjectOpen,
     SliceCreate,
     SourceImport,
+    StudioDo,
     TemplateAssign,
     TemplateCreate,
+    ToolExecute,
 )
 from curioshelf.web.session import get_session
 
@@ -175,6 +178,14 @@ def cms_open(body: CmsOpen) -> dict[str, Any]:
     return _ok({"ok": ok, **s.status()})
 
 
+@api.post("/cms/open-run")
+def cms_open_run(body: CmsOpenRun) -> dict[str, Any]:
+    s = get_session()
+    root = Path(body.repo_root) if body.repo_root else None
+    ok = s.app.open_cms_run(body.run_id, repo_root=root, principal=body.principal)
+    return _ok({"ok": ok, **s.status()})
+
+
 @api.post("/cms/close")
 def cms_close() -> dict[str, Any]:
     s = get_session()
@@ -267,6 +278,9 @@ def cms_universes(
     if root is None:
         s = get_session()
         root = s.app.current_project_path
+        cms = getattr(s.app, "_cms_session", None)
+        if root is None and cms is not None:
+            root = cms.repo_root
     if root is None:
         raise HTTPException(400, "repo_root required when no project loaded")
     uni = root / "production" / "c23s" / "universes"
@@ -274,4 +288,117 @@ def cms_universes(
         # also accept project-local c23s/universes
         uni = root / "c23s" / "universes"
     ids = sorted(p.stem for p in uni.glob("*.sqlite")) if uni.is_dir() else []
-    return {"universes": ids, "path": str(uni)}
+    return {"universes": ids, "path": str(uni), "repo_root": str(root)}
+
+
+@api.get("/cms/entities")
+def cms_entities(
+    rev: str = Query("main"),
+    kind: Optional[str] = Query(None, description="agent|place|thing|…"),
+    include_checkout: bool = Query(True),
+) -> dict[str, Any]:
+    from curioshelf.web.graph import list_entity_nodes
+
+    return list_entity_nodes(
+        get_session(), rev=rev, kind=kind, include_checkout=include_checkout
+    )
+
+
+@api.get("/cms/entities/{entity_id:path}")
+def cms_entity_get(
+    entity_id: str,
+    rev: str = Query("main"),
+) -> dict[str, Any]:
+    from curioshelf.web.graph import get_entity_node
+
+    data = get_entity_node(get_session(), entity_id, rev=rev)
+    if not data.get("ok"):
+        raise HTTPException(400, data.get("error") or "failed")
+    return data
+
+
+@api.get("/cms/refs")
+def cms_refs(
+    kind: Optional[str] = Query(None),
+    all: bool = Query(False, description="Include non-active refs"),
+) -> dict[str, Any]:
+    from curioshelf.web.graph import list_refs
+
+    return list_refs(get_session(), kind=kind, all_status=all)
+
+
+@api.get("/cms/work-areas")
+def cms_work_areas() -> dict[str, Any]:
+    from curioshelf.web.graph import list_work_areas
+
+    return list_work_areas(get_session())
+
+
+@api.get("/cms/runs")
+def cms_runs(
+    repo_root: Optional[str] = Query(None),
+) -> dict[str, Any]:
+    from curioshelf.web.graph import list_runs
+
+    root = Path(repo_root) if repo_root else None
+    return list_runs(get_session(), repo_root=root)
+
+
+# --- Studio desk (UI actions; harness + browser) -------------------------------
+
+
+@api.get("/studio/observe")
+def studio_observe() -> dict[str, Any]:
+    """Chrome snapshot — same payload StudioHarness.observe() returns."""
+    return get_session().desk.observe()
+
+
+@api.get("/studio/verbs")
+def studio_verbs() -> dict[str, Any]:
+    desk = get_session().desk
+    return {"verbs": sorted(desk._verbs().keys()), "tools": list(desk.observe()["tools"])}
+
+
+@api.post("/studio/do")
+def studio_do(body: StudioDo) -> dict[str, Any]:
+    """Execute one studio verb (open_universe, select_structure, open_document, …)."""
+    result = get_session().desk.do(body.verb, **body.params)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result)
+    return result
+
+
+# --- Product tools (sprites, …) -----------------------------------------------
+
+
+@api.get("/tools")
+def tools_list(group: Optional[str] = Query(None)) -> dict[str, Any]:
+    from curioshelf.tools import list_tools
+
+    tools = list_tools(group=group)
+    return {"tools": tools, "count": len(tools)}
+
+
+@api.post("/tools/execute")
+def tools_execute(body: ToolExecute) -> dict[str, Any]:
+    from curioshelf.tools import execute
+
+    result = execute(body.name, body.params)
+    if not result.ok:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "ok": False,
+                "code": result.code,
+                "data": result.data,
+                "stderr": result.stderr,
+            },
+        )
+    return {
+        "ok": True,
+        "code": result.code,
+        "data": result.data,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+        "tool": body.name,
+    }

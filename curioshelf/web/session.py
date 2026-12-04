@@ -21,8 +21,20 @@ class WebSession:
     default_projects_root: Path = field(
         default_factory=lambda: Path.home() / "CurioShelfProjects"
     )
+    _desk: Any = field(default=None, repr=False, compare=False)
+
+    @property
+    def desk(self) -> Any:
+        """Sanity-like studio action layer shared by HTTP and StudioHarness."""
+        if self._desk is None:
+            from curioshelf.web.studio import StudioDesk
+
+            self._desk = StudioDesk(self)
+        return self._desk
 
     def status(self) -> dict[str, Any]:
+        from curioshelf.web.graph import cms_info
+
         st = self.app.get_project_status()
         counts = self.app.get_asset_counts() if self.app.is_project_loaded() else {
             "sources": 0,
@@ -30,10 +42,13 @@ class WebSession:
             "templates": 0,
             "slices": 0,
         }
+        cms = cms_info(self)
         return {
             "project": st,
             "counts": counts,
             "cms_open": self.app.is_cms_open(),
+            "cms": cms,
+            "studio": self.desk.observe(),
             "ui_state": self.app.get_ui_state() if self.app.is_project_loaded() else {},
             "project_path": str(self.app.current_project_path)
             if self.app.current_project_path
