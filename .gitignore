@@ -74,3 +74,4 @@ test_project_*
 
 # Poetry
 poetry.lock
+coverage-stu.json
