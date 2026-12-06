@@ -1,0 +1,26 @@
+{
+  "contract": {
+    "lod_budgets": {
+      "lod0": 5000,
+      "lod1": 2000
+    }
+  },
+  "exports": {
+    "lod0": {
+      "path": "authoring/assets/broadleaf.glb",
+      "sha256": "591f941ee9a9a79350aba18886c3a05bfc215f4e9821e506365cbba9917bec2f"
+    },
+    "lod1": {
+      "path": "authoring/assets/broadleaf.glb",
+      "sha256": "591f941ee9a9a79350aba18886c3a05bfc215f4e9821e506365cbba9917bec2f"
+    }
+  },
+  "generator_sha256": "abc123",
+  "id": "broadleaf",
+  "recipe": {
+    "builder": "tree-v1",
+    "seed": 42
+  },
+  "schema": "boulderroll.asset-manifest/1",
+  "seed": 42
+}

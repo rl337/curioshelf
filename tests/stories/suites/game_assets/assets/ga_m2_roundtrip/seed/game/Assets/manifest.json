@@ -1,0 +1,44 @@
+{
+  "assets": [
+    {
+      "category": "match3-piece",
+      "file": "Assets/match3/junk-burnt-wire.png",
+      "id": "junk-burnt-wire",
+      "notes": "fixture",
+      "pixel_size": [
+        64,
+        64
+      ],
+      "sha256": "0a4e04e510f37dcd189c8cb7a0228da9b0e867261fbe1f68c7d77d000c884aac",
+      "status": "placeholder",
+      "strip": {
+        "file": "Assets/match3/junk-burnt-wire-strip.png",
+        "fps": 6,
+        "frames": 8,
+        "sha256": "4b83e03541c6b6747a497286261a33a66cb1a4ef7338e180382545f54588e2a5"
+      },
+      "tier": 1,
+      "vector": {
+        "handmade": true,
+        "path": "Assets/match3/junk-burnt-wire.svg"
+      }
+    },
+    {
+      "category": "match3-piece",
+      "file": "Assets/match3/junk-rust-bolt.png",
+      "generator": {
+        "name": "fixture",
+        "version": "0"
+      },
+      "id": "junk-rust-bolt",
+      "pixel_size": [
+        64,
+        64
+      ],
+      "sha256": "e201ffedbb832f34a775776806bb2c0d0f6f3f6d830aa53bfeda220e8f87919c",
+      "status": "intermediate",
+      "tier": 1
+    }
+  ],
+  "version": 1
+}

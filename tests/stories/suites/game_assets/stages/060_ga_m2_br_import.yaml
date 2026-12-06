@@ -1,0 +1,60 @@
+id: ga_m2_br_import
+suite: game_assets
+milestone: M2
+persona: br.pipeline
+title: Import Boulder Roll authoring manifests with provenance
+narrative: >
+  BR Pipeline imports authoring/assets/*.manifest.json preserving contracts,
+  seeds, and generator hashes so verify stays continuous with today's pipeline.
+  CourseAssets bytes land in CAS with stable ids.
+implementation: >
+  Product verbs: create_project, open_project, declare_kinds, import_manifest
+  (format=boulderroll). Seed under assets/ga_m2_br_import/seed/game.
+validation: >
+  Import count 1; entity broadleaf has lod0/lod1; metadata retains contract,
+  recipe, seed, generator_sha256.
+footnotes:
+  - "GA-05 Boulder Roll import"
+  - "Milestone M2"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: br-m2
+        path: "{workspace}/br-m2"
+        mode: both
+        author: br.pipeline
+  - do:
+      open_project:
+        path: "{workspace}/br-m2"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      import_manifest:
+        game_root: "{workspace}/game"
+        format: boulderroll
+        provenance: {repo: boulder-roll, commit: fixture}
+    expect:
+      - {kind: equals, key: result.count, value: 1}
+      - {kind: includes, key: result.imported, value: broadleaf}
+      - {kind: equals, key: result.format, value: boulderroll}
+  - do:
+      open_document:
+        entity_id: broadleaf
+    expect:
+      - {kind: equals, key: observe.document.kind, value: br-prop}
+      - {kind: "true", key: observe.document.complete}
+      - {kind: equals, key: observe.document.metadata.inventory_id, value: broadleaf}
+      - {kind: equals, key: observe.document.metadata.seed, value: 42}
+      - {kind: equals, key: observe.document.metadata.generator_sha256, value: abc123}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.id, value: broadleaf}
+    - {kind: "true", key: observe.document.complete}
+    - {kind: includes, key: observe.project_kind_ids, value: br-prop}
+cleanup: []

@@ -1,0 +1,149 @@
+id: ga_m3_plugins_jobs
+suite: game_assets
+milestone: M3
+persona: jules.mayhew
+title: Host plugins, jobs, tokens, mock loop, worker pull, Runs chrome
+narrative: >
+  Jules registers PBD/BR/FOLK tools via project plugins config so host tools
+  appear without editing CurioShelf imports. FOLK tools load as folk.* plugins.
+  He drives tools and jobs headless under backend=mock, submits async jobs with
+  cancel/retry/idempotency, issues a ci token from file (never argv), and opens
+  generation jobs as Runs. A worker pulls a queued remote-backend job without
+  embedded secrets.
+implementation: >
+  Product verbs: register_plugins, list_tools, run_tool, submit_job, get_job,
+  list_jobs, cancel_job, retry_job, issue_token, authenticate, pull_jobs,
+  open_job_run, show_tool runs. DI: HostPluginRegistry, JobService, TokenService.
+validation: >
+  Namespaces include pbd/boulderroll/folk; mock job succeeds; idempotent
+  resubmit; budget_exceeded; token auth from file; Runs show job row; worker
+  pull claims without token in payload.
+footnotes:
+  - "GA-09…GA-15, GA-UX-04"
+  - "Milestone M3 — host plugins + headless drive"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: host-m3
+        path: "{workspace}/host-m3"
+        mode: both
+        author: jules.mayhew
+  - do:
+      open_project:
+        path: "{workspace}/host-m3"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      register_plugins:
+        plugins_path: "{assets_dir}/plugins.json"
+    expect:
+      - {kind: includes, key: result.namespaces, value: pbd}
+      - {kind: includes, key: result.namespaces, value: boulderroll}
+      - {kind: includes, key: result.namespaces, value: folk}
+      - {kind: includes, key: observe.plugin_namespaces, value: pbd}
+  - do:
+      list_tools:
+        group: pbd
+    expect:
+      - {kind: gte, key: result.count, value: 1}
+  - do:
+      run_tool:
+        name: pbd.ping
+        params: {backend: mock, message: hello-host}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.data.message, value: hello-host}
+  - do:
+      issue_token:
+        principal: ci
+        scopes: [project, jobs, tools, export]
+        write_file: true
+    expect:
+      - {kind: equals, key: result.principal, value: ci}
+      - {kind: nonempty, key: result.token_file}
+  - do:
+      authenticate:
+        token_file: "{workspace}/host-m3/config/api_token"
+    expect:
+      - {kind: equals, key: observe.auth_principal, value: ci}
+      - {kind: includes, key: observe.auth_scopes, value: jobs}
+  - do:
+      submit_job:
+        tool: pbd.ping
+        params: {backend: mock, message: job-one, entity_id: junk-burnt-wire}
+        idempotency_key: ping-1
+    expect:
+      - {kind: equals, key: result.status, value: succeeded}
+      - {kind: nonempty, key: result.job_id}
+  - do:
+      submit_job:
+        tool: pbd.ping
+        params: {backend: mock, message: job-one, entity_id: junk-burnt-wire}
+        idempotency_key: ping-1
+    expect:
+      - {kind: "true", key: result.idempotent}
+      - {kind: equals, key: result.status, value: succeeded}
+  - do:
+      submit_job:
+        tool: pbd.ping
+        params: {backend: mock, message: over-budget}
+        budget: 0
+    expect:
+      - {kind: equals, key: result.status, value: budget_exceeded}
+  - do:
+      submit_job:
+        tool: pbd.ping
+        params: {backend: mock, message: to-cancel}
+        worker: cancel-me
+    expect:
+      - {kind: equals, key: result.status, value: queued}
+  - do:
+      cancel_job: {}
+    expect:
+      - {kind: equals, key: result.status, value: cancelled}
+  - do:
+      retry_job: {}
+    expect:
+      - {kind: equals, key: result.status, value: succeeded}
+  - do:
+      submit_job:
+        tool: pbd.ping
+        params: {backend: comfy, message: remote}
+        worker: pending
+    expect:
+      - {kind: equals, key: result.status, value: queued}
+  - do:
+      pull_jobs:
+        backends: [comfy]
+        worker: mac-lan-1
+    expect:
+      - {kind: "false", key: result.empty}
+      - {kind: equals, key: result.claimed.status, value: succeeded}
+  - do:
+      list_jobs: {}
+    expect:
+      - {kind: gte, key: result.count, value: 3}
+  - do:
+      show_tool:
+        tool: runs
+    expect:
+      - {kind: equals, key: observe.tool, value: runs}
+      - {kind: gte, key: observe.runs_summary.job, value: 1}
+  - do:
+      open_job_run: {}
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: equals, key: observe.document.kind, value: job}
+      - {kind: "false", key: observe.document.raw_log_only}
+complete:
+  expect:
+    - {kind: equals, key: observe.tool, value: runs}
+    - {kind: equals, key: observe.auth_principal, value: ci}
+    - {kind: includes, key: observe.plugin_namespaces, value: folk}
+cleanup: []

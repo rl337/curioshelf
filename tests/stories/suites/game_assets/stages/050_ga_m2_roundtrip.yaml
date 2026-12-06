@@ -1,0 +1,95 @@
+id: ga_m2_roundtrip
+suite: game_assets
+milestone: M2
+persona: mina.ashton
+title: Measure, import PBD manifest, idempotent re-import, deterministic export
+narrative: >
+  Mina measures a match-3 still and strip, then imports Pale Blue Dot's
+  Assets/manifest.json with provenance into CurioShelf. Re-import creates no
+  commit when bytes are unchanged. Jules exports a deterministic PBD layout
+  from the project so the game tree never talks to CurioShelf at runtime.
+implementation: >
+  Product verbs: create_project, open_project, declare_kinds, measure_artifact,
+  import_manifest (format=pbd), export_layout. Services via curioshelf.di
+  (ImageMeasureService, ManifestRoundTripService, ContentAddressedStore).
+  Seed game tree under assets/ga_m2_roundtrip/seed/game.
+validation: >
+  Measurement has pixel_size/alpha; import count 2 with handmade vector;
+  second import commit false / bytes_changed 0; export asset_count 2 and
+  sorted manifest path.
+footnotes:
+  - "GA-03 measure · GA-04 import · GA-06 idempotent · GA-07 export"
+  - "Milestone M2 — manifest round-trip + measure + export"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m2
+        path: "{workspace}/pbd-m2"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m2"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      measure_artifact:
+        path: "{workspace}/game/Assets/match3/junk-burnt-wire.png"
+    expect:
+      - {kind: equals, key: result.measurement.width, value: 64}
+      - {kind: equals, key: result.measurement.height, value: 64}
+      - {kind: equals, key: result.measurement.pixel_size, value: [64, 64]}
+      - {kind: "true", key: result.measurement.alpha}
+  - do:
+      measure_artifact:
+        path: "{workspace}/game/Assets/match3/junk-burnt-wire-strip.png"
+        frames: 8
+    expect:
+      - {kind: equals, key: result.measurement.frame_count, value: 8}
+      - {kind: equals, key: result.measurement.frame_size, value: [64, 64]}
+  - do:
+      import_manifest:
+        game_root: "{workspace}/game"
+        format: pbd
+        provenance: {repo: pale-blue-dot, commit: fixture}
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: includes, key: result.imported, value: junk-burnt-wire}
+      - {kind: includes, key: result.imported, value: junk-rust-bolt}
+      - {kind: "true", key: result.commit}
+      - {kind: gte, key: result.bytes_changed, value: 1}
+  - do:
+      open_document:
+        entity_id: junk-burnt-wire
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: equals, key: observe.document.kind, value: match3-piece}
+      - {kind: "true", key: observe.document.complete}
+  - do:
+      import_manifest:
+        game_root: "{workspace}/game"
+        format: pbd
+        provenance: {repo: pale-blue-dot, commit: fixture}
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: "false", key: result.commit}
+      - {kind: equals, key: result.bytes_changed, value: 0}
+  - do:
+      export_layout:
+        dest_root: "{workspace}/export-out"
+        format: pbd
+    expect:
+      - {kind: equals, key: result.asset_count, value: 2}
+      - {kind: includes, key: result.files, value: Assets/manifest.json}
+      - {kind: nonempty, key: result.manifest}
+complete:
+  expect:
+    - {kind: equals, key: result.asset_count, value: 2}
+    - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+cleanup: []

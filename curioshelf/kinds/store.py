@@ -5,17 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from curioshelf.project_kinds import ProjectKinds, read_project_kinds, write_project_kinds
+from curioshelf.project_kinds import (
+    ProjectKinds,
+    read_project_kinds,
+    write_project_kinds,
+)
 
 
 class ProjectKindsStore(Protocol):
     """Load/save project kinds for a project root."""
 
-    def load(self, project_root: Path) -> ProjectKinds:
-        ...
+    def load(self, project_root: Path) -> ProjectKinds: ...
 
-    def save(self, project_root: Path, kinds: ProjectKinds) -> None:
-        ...
+    def save(self, project_root: Path, kinds: ProjectKinds) -> None: ...
 
 
 class FilesystemProjectKindsStore:

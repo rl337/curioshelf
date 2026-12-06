@@ -23,6 +23,8 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
   Product tools: `curioshelf.tools` (`sprites.*`, `folk.*`) via `run_tool` / `/api/v1/tools`.
   FOLK pipelines: `from folk.asset_ops import run_asset_op, judge_text` (OpenAI judges via `folk.inference.*`).
   Coverage: `pytest tests/test_studio_acceptance.py tests/stories --cov=curioshelf`.
+  CI (GitHub Actions): ruff lint/format on GA/Studio gate paths, then
+  `pytest -m "not qt and not display"` (no PySide6/svglib required).
 
 ### Game asset mode
 

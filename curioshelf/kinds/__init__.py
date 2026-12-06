@@ -1,6 +1,9 @@
 """Project kinds domain (GA M1) — store + completeness services for DI."""
 
-from curioshelf.kinds.completeness import CompletenessService, DefaultCompletenessService
+from curioshelf.kinds.completeness import (
+    CompletenessService,
+    DefaultCompletenessService,
+)
 from curioshelf.kinds.store import (
     FilesystemProjectKindsStore,
     MemoryProjectKindsStore,
@@ -16,8 +19,8 @@ from curioshelf.project_kinds import (
 )
 
 __all__ = [
-    "CompletenessService",
     "DEFAULT_STATUS_LADDER",
+    "CompletenessService",
     "DefaultCompletenessService",
     "FilesystemProjectKindsStore",
     "KindEntity",

@@ -12,9 +12,11 @@ from curioshelf.ui.main_window_with_views import MainWindowWithViews
 from curioshelf.app_impl.application_impl import CurioShelfApplicationImpl
 
 
+@pytest.mark.qt
+@pytest.mark.display
 class TestQtProjectSelection:
     """Test project selection with Qt UI implementation"""
-    
+
     def test_qt_project_selection_signal_emission(self):
         """Test that Qt UI correctly emits item_selected signal with item object"""
         # Create Qt UI factory

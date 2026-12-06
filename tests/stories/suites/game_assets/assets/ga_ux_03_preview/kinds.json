@@ -1,0 +1,64 @@
+{
+  "status_ladder": [
+    "placeholder",
+    "intermediate",
+    "rendered",
+    "final"
+  ],
+  "templates": {
+    "match3-piece": {
+      "id": "match3-piece",
+      "label": "Match-3 pieces",
+      "required_states": [
+        {
+          "name": "still",
+          "media": {
+            "type": "png",
+            "width": 64,
+            "height": 64
+          }
+        },
+        {
+          "name": "strip",
+          "media": {
+            "type": "png",
+            "frames": 8,
+            "fps": 6
+          }
+        },
+        {
+          "name": "vector",
+          "media": {
+            "type": "svg"
+          }
+        }
+      ],
+      "metadata_keys": [
+        "tier",
+        "palette",
+        "size"
+      ]
+    },
+    "br-prop": {
+      "id": "br-prop",
+      "label": "Boulder Roll props",
+      "required_states": [
+        {
+          "name": "lod0",
+          "media": {
+            "type": "glb"
+          }
+        },
+        {
+          "name": "lod1",
+          "media": {
+            "type": "glb"
+          }
+        }
+      ],
+      "metadata_keys": [
+        "inventory_id"
+      ]
+    }
+  }
+}

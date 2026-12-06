@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {
+      "name": "pbd.ping",
+      "namespace": "pbd",
+      "help": "Pale Blue Dot host ping (mock)",
+      "backends": ["mock", "live"],
+      "dry_run": true
+    },
+    {
+      "name": "boulderroll.ping",
+      "namespace": "boulderroll",
+      "help": "Boulder Roll host ping (mock)",
+      "backends": ["mock"],
+      "dry_run": true
+    },
+    {
+      "name": "pbd.export_check",
+      "namespace": "pbd",
+      "help": "Dry-run export check twin",
+      "backends": ["mock"],
+      "dry_run": true
+    }
+  ]
+}

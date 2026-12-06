@@ -22,9 +22,7 @@ from curioshelf.web.studio import TOOLS
 
 class StudioActionFailed(AssertionError):
     def __init__(self, verb: str, result: dict[str, Any]) -> None:
-        super().__init__(
-            f"{verb} failed: {result.get('error') or result}"
-        )
+        super().__init__(f"{verb} failed: {result.get('error') or result}")
         self.result = result
 
 

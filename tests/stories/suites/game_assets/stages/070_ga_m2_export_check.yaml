@@ -1,0 +1,71 @@
+id: ga_m2_export_check
+suite: game_assets
+milestone: M2
+persona: ci.agent
+title: export --check fails on drift and is clean when matched
+narrative: >
+  CI Agent compares the game repo to a CurioShelf project without writing.
+  Hand-edited or pre-normalization trees fail with actionable paths. A fresh
+  deterministic export then passes --check. The same check surfaces as a dry-run
+  Run from Studio.
+implementation: >
+  Product verbs: import_manifest, export_layout, export_check, show_tool runs.
+  export_check always returns ok with clean/code (exit twin).
+validation: >
+  Check against seed game reports drift; check against fresh export is clean
+  with code 0; runs tool open after check.
+footnotes:
+  - "GA-08 export --check"
+  - "Milestone M2"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-check
+        path: "{workspace}/pbd-check"
+        mode: both
+        author: ci
+  - do:
+      open_project:
+        path: "{workspace}/pbd-check"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      import_manifest:
+        game_root: "{workspace}/game"
+        format: pbd
+  - do:
+      export_check:
+        game_root: "{workspace}/game"
+        format: pbd
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: "false", key: result.clean}
+      - {kind: equals, key: result.code, value: 1}
+      - {kind: includes, key: result.drift, value: Assets/manifest.json}
+  - do:
+      export_layout:
+        dest_root: "{workspace}/export-out"
+        format: pbd
+  - do:
+      export_check:
+        game_root: "{workspace}/export-out"
+        format: pbd
+    expect:
+      - {kind: "true", key: result.clean}
+      - {kind: equals, key: result.code, value: 0}
+  - do:
+      show_tool:
+        tool: runs
+    expect:
+      - {kind: equals, key: observe.tool, value: runs}
+complete:
+  expect:
+    - {kind: equals, key: observe.tool, value: runs}
+    - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+cleanup: []

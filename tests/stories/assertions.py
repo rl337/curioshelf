@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 
 def lookup(observation: Mapping[str, Any], key: str) -> Any:
@@ -41,10 +42,7 @@ def check_expect(observation: Mapping[str, Any], spec: Mapping[str, Any]) -> Non
     if kind == "contains":
         actual = lookup(observation, str(spec["key"]))
         needle = spec["value"]
-        if isinstance(actual, str):
-            ok = needle in actual
-        else:
-            ok = needle in actual
+        ok = needle in actual
         if not ok:
             raise AssertionError(
                 f"contains {spec['key']}: {needle!r} not in {actual!r}"
@@ -63,9 +61,7 @@ def check_expect(observation: Mapping[str, Any], spec: Mapping[str, Any]) -> Non
     if kind == "gte":
         actual = lookup(observation, str(spec["key"]))
         if not (actual >= spec["value"]):
-            raise AssertionError(
-                f"gte {spec['key']}: {actual!r} < {spec['value']!r}"
-            )
+            raise AssertionError(f"gte {spec['key']}: {actual!r} < {spec['value']!r}")
         return
     if kind == "nonempty":
         actual = lookup(observation, str(spec["key"]))

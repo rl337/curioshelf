@@ -13,6 +13,7 @@ include = [
 python = ">=3.9,<3.13"
 Pillow = "^10.0.0"
 PyYAML = "^6.0"
+pyiv = "^1.1.1"
 # GUI / sprite tooling — optional so hosts can use the CMS without cairo/Qt
 PySide6 = {version = "^6.5.0", optional = true}
 antlr4-python3-runtime = {version = "^4.13.2", optional = true}
@@ -30,10 +31,10 @@ web = ["fastapi", "uvicorn", "python-multipart"]
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.0.0"
 httpx = "^0.27.0"
-black = "^23.0.0"
-flake8 = "^6.0.0"
+ruff = "^0.5.0"
 mypy = "^1.0.0"
 pytest-timeout = "^2.4.0"
+pytest-cov = "^4.0.0"
 
 [tool.poetry.scripts]
 curioshelf = "curioshelf.__main__:main"
@@ -43,23 +44,61 @@ curioshelf-web = "curioshelf.web.server:main"
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
-[tool.black]
+[tool.ruff]
 line-length = 88
-target-version = ['py38']
+target-version = "py39"
+src = ["curioshelf", "tests"]
+extend-exclude = [
+  ".venv",
+  "curioshelf/web/static",
+  "samples",
+]
+
+# Gate set for CI while legacy UI/CMS debt is burned down.
+# Expand to the full tree once `ruff check curioshelf tests` is clean.
+[tool.ruff.lint]
+select = [
+  "E",
+  "W",
+  "F",
+  "I",
+  "UP",
+  "B",
+  "SIM",
+  "RUF",
+]
+ignore = [
+  "E501",
+  "UP045",
+  "RUF001",
+  "RUF002",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["curioshelf"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.9"
 warn_return_any = true
 warn_unused_configs = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-check_untyped_defs = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-warn_no_return = true
-warn_unreachable = true
-strict_optional = true
+# Gradual: do not gate CI on full-tree mypy yet (legacy UI is loosely typed).
+ignore_missing_imports = true
+check_untyped_defs = false
+disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+  "qt: Tests that require Qt/PySide6",
+  "display: Tests that require a display",
+  "headless: Tests that use headless UI",
+  "script: Tests for script UI functionality",
+  "slow: Tests that are slow running",
+  "integration: Integration tests",
+  "unit: Unit tests",
+]

@@ -1,0 +1,59 @@
+id: ga_ux_03_preview
+suite: game_assets
+milestone: M2
+persona: pbd.artlead
+title: Cell detail as task surface; Preview at game size
+narrative: >
+  PBD Art Lead opens a 64×64 match-3 cell and sees whether it reads at game size
+  without downloading JSON. Detail is a task surface with Preview showing
+  measured size and contact strip; status is distinct from review stage.
+implementation: >
+  Product verbs: import_manifest, open_preview. Preview bag carries tabs,
+  measurement, game_size; json_dump false; status_orthogonal_to_review.
+validation: >
+  Preview active_tab; pixel_size 64×64; contact_strip true; no json dump;
+  status chip present.
+footnotes:
+  - "GA-UX-03"
+  - "Milestone M2"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-preview
+        path: "{workspace}/pbd-preview"
+        mode: both
+        author: pbd.artlead
+  - do:
+      open_project:
+        path: "{workspace}/pbd-preview"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      import_manifest:
+        game_root: "{workspace}/game"
+        format: pbd
+  - do:
+      open_preview:
+        entity_id: junk-burnt-wire
+    expect:
+      - {kind: equals, key: observe.active_tab, value: preview}
+      - {kind: equals, key: result.preview.game_size, value: [64, 64]}
+      - {kind: "true", key: result.preview.contact_strip}
+      - {kind: "false", key: result.preview.json_dump}
+      - {kind: "true", key: result.preview.status_orthogonal_to_review}
+      - {kind: includes, key: result.preview.tabs, value: preview}
+      - {kind: includes, key: result.preview.tabs, value: attributes}
+      - {kind: "false", key: result.preview.missing_measurement}
+      - {kind: nonempty, key: result.preview.status}
+complete:
+  expect:
+    - {kind: equals, key: observe.active_tab, value: preview}
+    - {kind: equals, key: observe.preview.game_size, value: [64, 64]}
+    - {kind: "false", key: observe.preview.json_dump}
+cleanup: []

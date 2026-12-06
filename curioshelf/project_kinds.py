@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 DEFAULT_STATUS_LADDER = (
     "placeholder",
     "intermediate",
@@ -234,7 +233,9 @@ def read_project_kinds(project_root: Path) -> ProjectKinds:
                 merged[key] = val
         kinds_block = merged
     store = project_root / "config" / "kind_entities.json"
-    pk = ProjectKinds.from_config_dict(kinds_block if isinstance(kinds_block, dict) else {})
+    pk = ProjectKinds.from_config_dict(
+        kinds_block if isinstance(kinds_block, dict) else {}
+    )
     if store.is_file():
         entities = json.loads(store.read_text(encoding="utf-8"))
         for eid, edata in (entities.get("entities") or entities).items():
@@ -253,7 +254,10 @@ def write_project_kinds(project_root: Path, kinds: ProjectKinds) -> None:
     store = project_root / "config" / "kind_entities.json"
     store.parent.mkdir(parents=True, exist_ok=True)
     store.write_text(
-        json.dumps({"entities": {eid: e.to_dict() for eid, e in kinds.entities.items()}}, indent=2)
+        json.dumps(
+            {"entities": {eid: e.to_dict() for eid, e in kinds.entities.items()}},
+            indent=2,
+        )
         + "\n",
         encoding="utf-8",
     )

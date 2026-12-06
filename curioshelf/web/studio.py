@@ -14,6 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from curioshelf.assets.cas import ContentAddressedStore, FilesystemCas
+from curioshelf.assets.manifest import ManifestRoundTripService
+from curioshelf.assets.measure import ImageMeasureService
+from curioshelf.host.jobs import JobService
+from curioshelf.host.plugins import HostPluginRegistry
+from curioshelf.host.tokens import TokenService
 from curioshelf.kinds.completeness import CompletenessService
 from curioshelf.kinds.store import ProjectKindsStore
 from curioshelf.project_kinds import ProjectKinds, load_kinds_file
@@ -80,6 +86,12 @@ class StudioState:
     project_root: Path | None = None
     active_facet: str | None = None
     empty_next_action: str | None = None
+    active_tab: str | None = None
+    preview: dict[str, Any] | None = None
+    plugin_namespaces: list[str] = field(default_factory=list)
+    auth_principal: str | None = None
+    auth_scopes: list[str] = field(default_factory=list)
+    last_job_id: str | None = None
     last_error: str | None = None
     log: list[str] = field(default_factory=list)
 
@@ -94,9 +106,15 @@ class StudioDesk:
 
     def __init__(
         self,
-        session: "WebSession",
+        session: Any,
         kinds_store: ProjectKindsStore,
         completeness: CompletenessService,
+        measure: ImageMeasureService,
+        cas: ContentAddressedStore,
+        manifest: ManifestRoundTripService,
+        plugins: HostPluginRegistry,
+        jobs: JobService,
+        tokens: TokenService,
     ) -> None:
         from curioshelf.web.session import WebSession as _WebSession
 
@@ -105,6 +123,12 @@ class StudioDesk:
         self.session = session
         self.kinds_store = kinds_store
         self.completeness = completeness
+        self.measure = measure
+        self.cas = cas
+        self.manifest = manifest
+        self.plugins = plugins
+        self.jobs = jobs
+        self.tokens = tokens
         self.state = StudioState()
 
     # --- dispatch -------------------------------------------------------------
@@ -116,10 +140,15 @@ class StudioDesk:
             return {"ok": False, "error": f"unknown verb {verb!r}", "verb": verb}
         try:
             out = fn(**params)
-        except Exception as exc:  # noqa: BLE001 — surface as observation, like CMS Result
+        except Exception as exc:
             self.state.last_error = str(exc)
             self.state.log.append(f"{verb} → error")
-            return {"ok": False, "error": str(exc), "verb": verb, "observe": self.observe()}
+            return {
+                "ok": False,
+                "error": str(exc),
+                "verb": verb,
+                "observe": self.observe(),
+            }
         if not isinstance(out, dict):
             out = {"ok": True, "data": out}
         out.setdefault("ok", True)
@@ -160,11 +189,31 @@ class StudioDesk:
             "create_entity": self.create_entity,
             "query_completeness": self.query_completeness,
             "open_facet": self.open_facet,
+            # Product verbs (GA M2): measure / manifest round-trip / preview.
+            "measure_artifact": self.measure_artifact,
+            "import_manifest": self.import_manifest,
+            "export_layout": self.export_layout,
+            "export_check": self.export_check,
+            "open_preview": self.open_preview,
+            # Product verbs (GA M3): host plugins / jobs / tokens / runs.
+            "register_plugins": self.register_plugins,
+            "discover_plugins": self.discover_plugins,
+            "submit_job": self.submit_job,
+            "get_job": self.get_job,
+            "list_jobs": self.list_jobs,
+            "cancel_job": self.cancel_job,
+            "retry_job": self.retry_job,
+            "pull_jobs": self.pull_jobs,
+            "issue_token": self.issue_token,
+            "authenticate": self.authenticate,
+            "open_job_run": self.open_job_run,
         }
 
     def structure_catalog(self) -> list[dict[str, Any]]:
         """Base story/VCS kinds plus project game kinds (peer Interactive section)."""
-        catalog = [dict(section=g["section"], items=list(g["items"])) for g in BASE_STRUCTURE]
+        catalog = [
+            dict(section=g["section"], items=list(g["items"])) for g in BASE_STRUCTURE
+        ]
         project_items = self.state.project_kinds.structure_items()
         if project_items:
             catalog.append({"section": "Interactive", "items": project_items})
@@ -219,6 +268,13 @@ class StudioDesk:
             "document": self._document_summary(st.document),
             "inspector_sticky": bool(st.document_open and st.selected_id),
             "runs_summary": (st.runs or {}).get("counts") if st.runs else None,
+            "runs": list((st.runs or {}).get("runs") or []),
+            "active_tab": st.active_tab,
+            "preview": st.preview,
+            "plugin_namespaces": list(st.plugin_namespaces),
+            "auth_principal": st.auth_principal,
+            "auth_scopes": list(st.auth_scopes),
+            "last_job_id": st.last_job_id,
             "tool_names": self._tool_names(),
             "last_error": st.last_error,
             "log": list(st.log),
@@ -332,7 +388,10 @@ class StudioDesk:
         else:
             data = graph.get_entity_node(self.session, entity_id, rev=self.state.rev)
             if not data.get("ok"):
-                return {"ok": False, "error": data.get("error") or "could not load entity"}
+                return {
+                    "ok": False,
+                    "error": data.get("error") or "could not load entity",
+                }
         step = {
             "id": data.get("local_id") or data.get("id"),
             "name": data.get("name"),
@@ -386,8 +445,36 @@ class StudioDesk:
     def reload_runs(self, *, repo_root: str | Path | None = None) -> dict[str, Any]:
         root = Path(repo_root) if repo_root else None
         data = graph.list_runs(self.session, repo_root=root)
-        self.state.runs = data
-        return {"ok": bool(data.get("ok", True)), "runs": data}
+        # Merge host jobs into Runs chrome (GA-UX-04).
+        project = self.state.project_root or self.session.app.current_project_path
+        job_rows = self.jobs.list(project_root=Path(project) if project else None)
+        runs = list(data.get("runs") or [])
+        for job in job_rows:
+            runs.append(
+                {
+                    "id": job["id"],
+                    "kind": "job",
+                    "tool": job.get("tool"),
+                    "status": job.get("status"),
+                    "created_at": job.get("created_at"),
+                    "updated_at": job.get("updated_at"),
+                    "artifact_ids": job.get("artifact_ids") or [],
+                    "entity_ids": [
+                        e
+                        for e in [
+                            (job.get("params") or {}).get("entity_id"),
+                            *list(job.get("artifact_ids") or []),
+                        ]
+                        if e
+                    ],
+                }
+            )
+        counts = dict(data.get("counts") or {})
+        counts["job"] = len(job_rows)
+        counts["total"] = len(runs)
+        merged = {**data, "ok": True, "runs": runs, "counts": counts}
+        self.state.runs = merged
+        return {"ok": True, "runs": merged}
 
     def set_rev(self, *, rev: str = "main") -> dict[str, Any]:
         self.state.rev = rev or "main"
@@ -409,7 +496,9 @@ class StudioDesk:
         data = self.session.app.cms_show(rev, record_id, aspect=aspect)
         return {"ok": True, "data": data}
 
-    def ops_execute(self, *, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def ops_execute(
+        self, *, name: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         cms = getattr(self.session.app, "_cms_session", None)
         if cms is None:
             return {"ok": False, "error": "CMS not open"}
@@ -463,7 +552,11 @@ class StudioDesk:
             root = Path(path)
             self.state.project_root = root
             self.state.project_kinds = self.kinds_store.load(root)
-        return {"ok": ok, **out, "project_kind_ids": self.state.project_kinds.kind_ids()}
+        return {
+            "ok": ok,
+            **out,
+            "project_kind_ids": self.state.project_kinds.kind_ids(),
+        }
 
     def declare_kinds(
         self,
@@ -483,7 +576,9 @@ class StudioDesk:
             payload = dict(kinds)
         else:
             return {"ok": False, "error": "kinds_path or kinds required"}
-        ladder = tuple(payload.get("status_ladder") or self.state.project_kinds.status_ladder)
+        ladder = tuple(
+            payload.get("status_ladder") or self.state.project_kinds.status_ladder
+        )
         self.state.project_kinds.status_ladder = ladder
         templates = payload.get("templates") or payload.get("kinds") or {}
         if not templates:
@@ -580,15 +675,17 @@ class StudioDesk:
             stale = bool((ent.metadata or {}).get("stale"))
             needs_review = bool((ent.metadata or {}).get("needs_review"))
             match = False
-            if facet == "missing_required_state" and missing:
-                match = True
-            elif facet == "below_final" and final_idx is not None and status_idx < final_idx:
-                match = True
-            elif facet == "stale" and stale and not pinned:
-                match = True
-            elif facet == "pinned_stale" and stale and pinned:
-                match = True
-            elif facet == "needs_review" and needs_review:
+            if (
+                (facet == "missing_required_state" and missing)
+                or (
+                    facet == "below_final"
+                    and final_idx is not None
+                    and status_idx < final_idx
+                )
+                or (facet == "stale" and stale and not pinned)
+                or (facet == "pinned_stale" and stale and pinned)
+                or (facet == "needs_review" and needs_review)
+            ):
                 match = True
             if not match:
                 continue
@@ -650,6 +747,325 @@ class StudioDesk:
             self.open_document(entity_id=self.state.selected_id, reset=False)
         return {"ok": True, "status": self.session.status()}
 
+    # --- M2: measure / import / export / preview ------------------------------
+
+    def measure_artifact(
+        self,
+        *,
+        path: str | Path,
+        frames: int | None = None,
+        entity_id: str | None = None,
+        state: str = "still",
+    ) -> dict[str, Any]:
+        """Product: measure PNG / sprite-strip (GA-03)."""
+        record = self.measure.measure(Path(path), frames=frames)
+        if entity_id and entity_id in self.state.project_kinds.entities:
+            ent = self.state.project_kinds.entities[entity_id]
+            slot = dict(ent.states.get(state) or {})
+            slot["measurement"] = record
+            ent.states[state] = slot
+            root = self.state.project_root or self.session.app.current_project_path
+            if root is not None:
+                self.kinds_store.save(Path(root), self.state.project_kinds)
+        return {
+            "ok": True,
+            "measurement": record,
+            "entity_id": entity_id,
+            "state": state,
+        }
+
+    def import_manifest(
+        self,
+        *,
+        game_root: str | Path,
+        format: str = "pbd",
+        provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: import PBD or Boulder Roll manifests with provenance (GA-04…06)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        self.state.project_root = root
+        fmt = (format or "pbd").lower()
+        if fmt in {"pbd", "palebluedot", "pale-blue-dot"}:
+            out = self.manifest.import_pbd(
+                game_root=Path(game_root),
+                project_root=root,
+                kinds=self.state.project_kinds,
+                provenance=provenance,
+            )
+        elif fmt in {"br", "boulderroll", "boulder-roll"}:
+            out = self.manifest.import_br(
+                game_root=Path(game_root),
+                project_root=root,
+                kinds=self.state.project_kinds,
+                provenance=provenance,
+            )
+        else:
+            return {"ok": False, "error": f"unknown manifest format {format!r}"}
+        self.kinds_store.save(root, self.state.project_kinds)
+        return out
+
+    def export_layout(
+        self,
+        *,
+        dest_root: str | Path,
+        format: str = "pbd",
+    ) -> dict[str, Any]:
+        """Product: deterministic PBD layout export (GA-07)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        fmt = (format or "pbd").lower()
+        if fmt not in {"pbd", "palebluedot", "pale-blue-dot"}:
+            return {"ok": False, "error": f"export format {format!r} not supported yet"}
+        cas = self.cas.bind(root) if isinstance(self.cas, FilesystemCas) else self.cas
+        out = self.manifest.export_pbd(
+            project_root=root,
+            kinds=self.state.project_kinds,
+            dest_root=Path(dest_root),
+            cas=cas,
+        )
+        return out
+
+    def export_check(
+        self,
+        *,
+        game_root: str | Path,
+        format: str = "pbd",
+    ) -> dict[str, Any]:
+        """Product: read-only export drift check (GA-08)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        cas = self.cas.bind(root) if isinstance(self.cas, FilesystemCas) else self.cas
+        out = self.manifest.export_check(
+            project_root=root,
+            kinds=self.state.project_kinds,
+            game_root=Path(game_root),
+            cas=cas,
+        )
+        # Surface as a dry-run Run in chrome.
+        self.state.tool = "runs"
+        self.reload_runs()
+        return out
+
+    def open_preview(self, *, entity_id: str) -> dict[str, Any]:
+        """Product: Preview tab at game size with measurement (GA-UX-03)."""
+        opened = self.open_document(entity_id=entity_id)
+        if not opened.get("ok"):
+            return opened
+        summary = self.state.project_kinds.entity_summary(entity_id) or {}
+        states = summary.get("states") or {}
+        still = states.get("still") or {}
+        strip = states.get("strip") or {}
+        measurement = still.get("measurement") or strip.get("measurement")
+        missing_measurement = measurement is None
+        tabs = ["attributes", "media", "runs", "preview"]
+        tmpl = self.state.project_kinds.templates.get(summary.get("kind") or "")
+        if tmpl and any(s.name == "vector" for s in tmpl.required_states):
+            tabs.insert(2, "draft_canonical")
+        preview = {
+            "entity_id": entity_id,
+            "tabs": tabs,
+            "active_tab": "preview",
+            "measurement": measurement,
+            "missing_measurement": missing_measurement,
+            "game_size": (measurement or {}).get("pixel_size")
+            or (summary.get("metadata") or {}).get("size"),
+            "frame_count": (measurement or {}).get("frame_count")
+            or (strip.get("frames") if strip else None),
+            "contact_strip": bool(strip.get("sha256") or strip.get("path")),
+            "status": summary.get("status"),
+            "review_stage": (summary.get("metadata") or {}).get("review_stage"),
+            "status_orthogonal_to_review": True,
+            "json_dump": False,
+        }
+        self.state.active_tab = "preview"
+        self.state.preview = preview
+        if self.state.document is not None:
+            self.state.document = {
+                **self.state.document,
+                "preview": preview,
+                "tabs": tabs,
+            }
+        return {
+            "ok": True,
+            "preview": preview,
+            "document": self._document_summary(self.state.document),
+        }
+
+    # --- M3: plugins / jobs / tokens -----------------------------------------
+
+    def register_plugins(
+        self,
+        *,
+        plugins_path: str | Path | None = None,
+        plugins: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: register host tools from project entry points / config (GA-09/10)."""
+        import json
+
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        if plugins_path is not None or plugins is not None:
+            cfg_path = root / "curioshelf.json"
+            data: dict[str, Any] = {}
+            if cfg_path.is_file():
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if plugins_path is not None:
+                payload = json.loads(Path(plugins_path).read_text(encoding="utf-8"))
+            else:
+                payload = dict(plugins or {})
+            data["plugins"] = payload
+            cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        out = self.plugins.register_project_tools(root)
+        self.state.plugin_namespaces = list(out.get("namespaces") or [])
+        return out
+
+    def discover_plugins(self) -> dict[str, Any]:
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        return self.plugins.discover(Path(root))
+
+    def submit_job(
+        self,
+        *,
+        tool: str,
+        params: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+        budget: int | None = None,
+        worker: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: async job submit (GA-12); mock runs in-process (GA-14)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        out = self.jobs.submit(
+            tool=tool,
+            params=params,
+            project_root=Path(root) if root else None,
+            idempotency_key=idempotency_key,
+            budget=budget,
+            worker=worker,
+        )
+        # Redact tokens from observation strings
+        if out.get("error"):
+            out["error"] = self.tokens.redact(str(out["error"]))
+        self.state.last_job_id = out.get("job_id") or out.get("id")
+        return out
+
+    def get_job(self, *, job_id: str) -> dict[str, Any]:
+        row = self.jobs.get(job_id)
+        if row is None:
+            return {"ok": False, "error": f"unknown job {job_id}"}
+        return {"ok": True, **row}
+
+    def list_jobs(
+        self,
+        *,
+        tool: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        root = self.state.project_root or self.session.app.current_project_path
+        rows = self.jobs.list(
+            project_root=Path(root) if root else None,
+            tool=tool,
+            status=status,
+        )
+        return {"ok": True, "jobs": rows, "count": len(rows)}
+
+    def cancel_job(self, *, job_id: str | None = None) -> dict[str, Any]:
+        job_id = job_id or self.state.last_job_id
+        if not job_id:
+            return {"ok": False, "error": "job_id required"}
+        return self.jobs.cancel(job_id)
+
+    def retry_job(self, *, job_id: str | None = None) -> dict[str, Any]:
+        job_id = job_id or self.state.last_job_id
+        if not job_id:
+            return {"ok": False, "error": "job_id required"}
+        out = self.jobs.retry(job_id)
+        self.state.last_job_id = out.get("job_id") or out.get("id")
+        return out
+
+    def pull_jobs(self, *, backends: list[str], worker: str) -> dict[str, Any]:
+        """Product: remote worker pull (GA-15)."""
+        claimed = self.jobs.pull(backends=backends, worker=worker)
+        if claimed is None:
+            return {"ok": True, "claimed": None, "empty": True}
+        return {"ok": True, "claimed": claimed, "empty": False}
+
+    def issue_token(
+        self,
+        *,
+        principal: str,
+        scopes: list[str] | None = None,
+        write_file: bool = True,
+    ) -> dict[str, Any]:
+        """Product: issue project-scoped ci/agent token (GA-13)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        out = self.tokens.issue(
+            project_root=Path(root), principal=principal, scopes=scopes
+        )
+        if out.get("ok") and write_file and out.get("token"):
+            path = self.tokens.write_token_file(Path(root), str(out["token"]))
+            out["token_file"] = str(path)
+            # Do not leave raw token in observe log — strip from returned chrome later.
+        return out
+
+    def authenticate(
+        self,
+        *,
+        token_file: str | Path | None = None,
+        token_env: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: authn from env/file only (GA-13)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        out = self.tokens.authenticate(
+            project_root=Path(root),
+            token_file=token_file,
+            token_env=token_env,
+        )
+        if out.get("ok"):
+            self.state.auth_principal = out.get("principal")
+            self.state.auth_scopes = list(out.get("scopes") or [])
+        return out
+
+    def open_job_run(self, *, job_id: str | None = None) -> dict[str, Any]:
+        """Product: open a job as a Run detail (GA-UX-04)."""
+        job_id = job_id or self.state.last_job_id
+        if not job_id:
+            return {"ok": False, "error": "job_id required"}
+        row = self.jobs.get(job_id)
+        if row is None:
+            return {"ok": False, "error": f"unknown job {job_id}"}
+        self.state.tool = "runs"
+        self.state.selected_id = job_id
+        self.state.document_open = True
+        self.state.document = {
+            "id": job_id,
+            "name": row.get("tool"),
+            "kind": "job",
+            "status": row.get("status"),
+            "tool": row.get("tool"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+            "artifact_ids": row.get("artifact_ids") or [],
+            "log_tail": row.get("log_tail") or [],
+            "raw_log_only": False,
+        }
+        self.reload_runs()
+        return {"ok": True, "run": self.state.document, "job": row}
+
     # --- internals ------------------------------------------------------------
 
     def _completeness_facets(self) -> dict[str, Any]:
@@ -661,7 +1077,7 @@ class StudioDesk:
             from curioshelf.tools import TOOLS
 
             return sorted(TOOLS)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
 
     def _load_kind_documents(self, *, kind: str) -> dict[str, Any]:
@@ -683,7 +1099,11 @@ class StudioDesk:
                 }
             )
         self.state.documents = docs
-        return {"ok": True, "list_count": len(self._filtered_documents()), "counts": {"kind": kind}}
+        return {
+            "ok": True,
+            "list_count": len(self._filtered_documents()),
+            "counts": {"kind": kind},
+        }
 
     def _load_documents(self, *, kind: str | None) -> dict[str, Any]:
         if not self.session.app.is_cms_open():
@@ -730,6 +1150,7 @@ class StudioDesk:
         state_count = doc.get("state_count")
         if state_count is None:
             state_count = len(states or [])
+        preview = doc.get("preview")
         return {
             "id": doc.get("id") or doc.get("local_id"),
             "name": doc.get("name"),
@@ -740,11 +1161,21 @@ class StudioDesk:
             "missing_states": list(doc.get("missing_states") or []),
             "required_states": list(doc.get("required_states") or []),
             "metadata": dict(doc.get("metadata") or {}),
+            "tabs": list(doc.get("tabs") or []),
+            "preview": preview,
+            "tool": doc.get("tool"),
+            "created_at": doc.get("created_at"),
+            "artifact_ids": list(doc.get("artifact_ids") or []),
+            "raw_log_only": doc.get("raw_log_only"),
             "edge_totals": totals,
             "attribute_labels": [a.get("label") for a in (doc.get("attributes") or [])],
             "state_count": state_count,
-            "outgoing_relations": [g.get("relation") for g in (doc.get("outgoing") or [])],
-            "incoming_relations": [g.get("relation") for g in (doc.get("incoming") or [])],
+            "outgoing_relations": [
+                g.get("relation") for g in (doc.get("outgoing") or [])
+            ],
+            "incoming_relations": [
+                g.get("relation") for g in (doc.get("incoming") or [])
+            ],
             "walkable_out": [
                 e["neighbor"]["id"]
                 for g in (doc.get("outgoing") or [])
