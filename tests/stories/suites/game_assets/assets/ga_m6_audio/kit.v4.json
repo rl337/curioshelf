@@ -1,0 +1,72 @@
+{
+  "stems": [
+    {
+      "definition": "I-V-vi-IV",
+      "id": "harmony-base",
+      "kind": "music",
+      "measurement": {
+        "duration_sec": 8.0,
+        "key": "C",
+        "loop_seam_ok": true,
+        "loudness_lufs": -14.0,
+        "metre": "4/4",
+        "peak": 0.7,
+        "playback": true,
+        "tempo_bpm": 120,
+        "waveform_preview": true
+      },
+      "pitched": false
+    },
+    {
+      "definition": "lead",
+      "harmony_base": "harmony-base",
+      "id": "lead-pitched",
+      "kind": "music",
+      "measurement": {
+        "duration_sec": 8.0,
+        "key": "C",
+        "loop_seam_ok": true,
+        "loudness_lufs": -16.0,
+        "metre": "4/4",
+        "peak": 0.6,
+        "playback": true,
+        "tempo_bpm": 120,
+        "waveform_preview": true
+      },
+      "pitched": true
+    },
+    {
+      "definition": "pad",
+      "harmony_base": "harmony-base",
+      "id": "pad-unpitched",
+      "kind": "music",
+      "measurement": {
+        "duration_sec": 8.0,
+        "key": "C",
+        "loop_seam_ok": true,
+        "loudness_lufs": -18.0,
+        "metre": "4/4",
+        "peak": 0.4,
+        "playback": true,
+        "tempo_bpm": 120,
+        "waveform_preview": true
+      },
+      "pitched": false
+    },
+    {
+      "id": "ui-click",
+      "kind": "effect",
+      "measurement": {
+        "channels": 1,
+        "duration_sec": 0.12,
+        "loudness_lufs": -20.0,
+        "peak": 0.5,
+        "playback": true,
+        "sample_rate": 44100,
+        "waveform_preview": true
+      },
+      "pitched": false
+    }
+  ],
+  "version": "v4"
+}

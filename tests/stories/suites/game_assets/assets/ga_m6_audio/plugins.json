@@ -1,0 +1,32 @@
+{
+  "tools": [
+    {
+      "name": "submediant.render_definition",
+      "namespace": "submediant",
+      "help": "render a kit definition",
+      "backends": ["mock", "live"],
+      "dry_run": true
+    },
+    {
+      "name": "submediant.render_kit",
+      "namespace": "submediant",
+      "help": "render full kit",
+      "backends": ["mock", "live"],
+      "dry_run": true
+    },
+    {
+      "name": "submediant.transcode",
+      "namespace": "submediant",
+      "help": "transcode stem",
+      "backends": ["mock"],
+      "dry_run": true
+    },
+    {
+      "name": "submediant.listening_preview",
+      "namespace": "submediant",
+      "help": "listening preview",
+      "backends": ["mock"],
+      "dry_run": true
+    }
+  ]
+}

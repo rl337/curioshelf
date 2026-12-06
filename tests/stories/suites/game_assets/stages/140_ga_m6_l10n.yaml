@@ -1,0 +1,151 @@
+id: ga_m6_l10n
+suite: game_assets
+milestone: M6
+persona: mina.ashton
+title: String import, translate batches, review table, overlay export
+narrative: >
+  Mina imports host-extracted string entities with context. Jules runs
+  gen.translate batches under mock with glossary and placeholder contracts.
+  PBD Art Lead reviews an Interactive localization table; English changes mark
+  only affected translations stale. CI exports first-wave overlays deterministically
+  and export --check catches drift.
+implementation: >
+  Product verbs: import_strings, translate_batch, mark_l10n_source_changed,
+  open_localization_table, approve_translation, export_l10n_overlays,
+  export_l10n_check. L10nService via curioshelf.di; gen.translate tool registered.
+validation: >
+  Host schema import; mock translate; stale only on changed EN; Interactive table
+  with filters/pseudo-locale; sorted overlays; drift detected.
+footnotes:
+  - "GA-34…GA-37, GA-UX-07"
+  - "Milestone M6 — localization"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m6-l10n
+        path: "{workspace}/pbd-m6-l10n"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m6-l10n"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      import_strings:
+        extract_path: "{assets_dir}/strings.json"
+    expect:
+      - {kind: equals, key: result.count, value: 3}
+      - {kind: "true", key: result.host_schema}
+      - {kind: "false", key: result.curioshelf_hardcoded_schema}
+      - {kind: includes, key: result.imported, value: ui.welcome}
+  - do:
+      list_tools:
+        group: gen
+    expect:
+      - {kind: gte, key: result.count, value: 4}
+  - do:
+      translate_batch:
+        language: es
+        glossary: {Scrapyard: Chatarrería, bolts: tornillos}
+        backend: mock
+        wave: wave1
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.count, value: 3}
+  - do:
+      translate_batch:
+        language: es
+        backend: mock
+    expect:
+      - {kind: equals, key: result.count, value: 0}
+      - {kind: nonempty, key: result.skipped}
+  - do:
+      open_localization_table:
+        language: es
+        wave: wave1
+    expect:
+      - {kind: equals, key: result.table.kind, value: localization_table}
+      - {kind: "true", key: result.table.interactive_browse}
+      - {kind: "false", key: result.table.media_only}
+      - {kind: "false", key: result.table.video_timecode_comments}
+      - {kind: nonempty, key: result.table.pseudo_locale_preview}
+      - {kind: "true", key: result.table.context_preview}
+      - {kind: equals, key: observe.document.kind, value: localization_table}
+      - {kind: equals, key: observe.tool, value: interactive}
+  - do:
+      approve_translation:
+        entity_id: ui.scrapyard
+        language: es
+        actor: pbd.artlead
+    expect:
+      - {kind: equals, key: result.status, value: approved}
+  - do:
+      mark_l10n_source_changed:
+        entity_id: ui.welcome
+    expect:
+      - {kind: gte, key: result.stale_count, value: 1}
+  - do:
+      open_localization_table:
+        language: es
+        stale_only: true
+    expect:
+      - {kind: gte, key: result.count, value: 1}
+  - do:
+      translate_batch:
+        language: fr
+        backend: mock
+        wave: wave1
+  - do:
+      translate_batch:
+        language: de
+        backend: mock
+  - do:
+      translate_batch:
+        language: it
+        backend: mock
+  - do:
+      translate_batch:
+        language: pt-BR
+        backend: mock
+  - do:
+      translate_batch:
+        language: nl
+        backend: mock
+  - do:
+      export_l10n_overlays:
+        dest_root: "{workspace}/game/l10n"
+        languages: [es, fr, de, it, pt-BR, nl]
+    expect:
+      - {kind: equals, key: result.count, value: 6}
+      - {kind: "true", key: result.deterministic_sorted}
+  - do:
+      export_l10n_check:
+        game_root: "{workspace}/game"
+        languages: [es, fr, de, it, pt-BR, nl]
+    expect:
+      - {kind: "true", key: result.clean}
+      - {kind: equals, key: result.exit_code, value: 0}
+  - do:
+      mark_l10n_source_changed:
+        entity_id: ui.hint
+  - do:
+      translate_batch:
+        language: es
+        keys: [ui.hint]
+        backend: mock
+  - do:
+      export_l10n_check:
+        game_root: "{workspace}/game"
+        languages: [es]
+    expect_error: overlay_drift
+complete:
+  expect:
+    - {kind: equals, key: observe.tool, value: runs}
+cleanup: []

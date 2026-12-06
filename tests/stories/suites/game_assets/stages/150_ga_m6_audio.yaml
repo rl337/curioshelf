@@ -1,0 +1,130 @@
+id: ga_m6_audio
+suite: game_assets
+milestone: M6
+persona: jules.mayhew
+title: Audio measure, submediant jobs, listening review, harmony stale, kit round-trip
+narrative: >
+  Mina measures a WAV for duration/loudness/loop seam with waveform preview.
+  Jules registers submediant.* host tools and submits a mock kit render job with
+  provenance. PBD Art Lead opens a listening pane, runs prescreen, and accepts
+  with ladder evidence. Harmony-base change marks only pitched dependents stale;
+  v4 kit imports and exports byte-for-byte.
+implementation: >
+  Product verbs: measure_audio, register_plugins, submit_job, open_listening_review,
+  listening_accept, audio_prescreen, verify_audio, mark_harmony_changed,
+  import_audio_kit, export_audio_kit. AudioService via curioshelf.di.
+validation: >
+  Waveform/playback measurement; submediant namespace; listening pane not contact
+  sheet; accept evidence; pitched-only stale; kit byte-for-byte export.
+footnotes:
+  - "GA-38…GA-41, GA-UX-06"
+  - "Milestone M6 — audio"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m6-audio
+        path: "{workspace}/pbd-m6-audio"
+        mode: both
+        author: jules.mayhew
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m6-audio"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      register_plugins:
+        plugins_path: "{assets_dir}/plugins.json"
+    expect:
+      - {kind: includes, key: result.namespaces, value: submediant}
+  - do:
+      list_tools:
+        group: submediant
+    expect:
+      - {kind: gte, key: result.count, value: 4}
+  - do:
+      submit_job:
+        tool: submediant.render_kit
+        params:
+          backend: mock
+          message: "kit-v4 repo=pale-blue-dot commit=fixture seed=1 definition=I-V-vi-IV"
+          entity_id: harmony-base
+        idempotency_key: kit-render-1
+    expect:
+      - {kind: equals, key: result.status, value: succeeded}
+  - do:
+      import_audio_kit:
+        kit_path: "{assets_dir}/kit.v4.json"
+    expect:
+      - {kind: equals, key: result.count, value: 4}
+      - {kind: equals, key: result.version, value: v4}
+  - do:
+      measure_audio:
+        path: "{workspace}/click.wav"
+        entity_id: ui-click
+        state: stem
+    expect:
+      - {kind: "true", key: result.waveform_preview}
+      - {kind: "true", key: result.playback}
+      - {kind: "true", key: result.measurement.loop_seam_ok}
+      - {kind: nonempty, key: result.measurement.duration_sec}
+  - do:
+      audio_prescreen:
+        entity_id: ui-click
+    expect:
+      - {kind: "true", key: result.prescreen}
+  - do:
+      open_listening_review:
+        entity_id: lead-pitched
+        state: stem
+    expect:
+      - {kind: equals, key: result.listening.primary_ui, value: listening_pane}
+      - {kind: "true", key: result.listening.player}
+      - {kind: "true", key: result.listening.waveform}
+      - {kind: "true", key: result.listening.ab_vs_tip}
+      - {kind: "true", key: result.listening.stem_mute_solo}
+      - {kind: "false", key: result.listening.image_contact_sheet}
+      - {kind: "false", key: result.listening.vid_timecode}
+      - {kind: equals, key: observe.document.kind, value: listening_review}
+  - do:
+      listening_accept:
+        entity_id: lead-pitched
+        accept: true
+        actor: pbd.artlead
+    expect:
+      - {kind: "true", key: result.accepted}
+      - {kind: "true", key: result.status_ladder_orthogonal}
+      - {kind: "true", key: result.evidence.ladder_evidence}
+  - do:
+      verify_audio:
+        entity_id: harmony-base
+        contract:
+          kind: music
+          tempo_bpm: 120
+          metre: "4/4"
+          key: C
+          require_loop: true
+          max_loudness_lufs: -10
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      mark_harmony_changed:
+        entity_id: harmony-base
+    expect:
+      - {kind: gte, key: result.stale_count, value: 1}
+      - {kind: includes, key: result.stale_marked, value: {entity_id: lead-pitched, reason: "harmony base harmony-base changed"}}
+  - do:
+      export_audio_kit:
+        dest_path: "{workspace}/kit-export.v4.json"
+    expect:
+      - {kind: "true", key: result.byte_for_byte}
+      - {kind: gte, key: result.byte_length, value: 1}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: listening_review}
+cleanup: []

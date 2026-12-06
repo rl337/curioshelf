@@ -1,0 +1,25 @@
+{
+  "status_ladder": [
+    "placeholder",
+    "intermediate",
+    "rendered",
+    "final"
+  ],
+  "templates": {
+    "string-key": {
+      "id": "string-key",
+      "label": "String keys",
+      "required_states": [
+        {
+          "name": "en"
+        }
+      ],
+      "metadata_keys": [
+        "context",
+        "placeholders",
+        "length_budget",
+        "string_kind"
+      ]
+    }
+  }
+}

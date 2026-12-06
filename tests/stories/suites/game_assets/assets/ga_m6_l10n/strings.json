@@ -1,0 +1,23 @@
+{
+  "strings": [
+    {
+      "key": "ui.welcome",
+      "english": "Welcome {name}",
+      "context": "title screen",
+      "kind": "ui",
+      "length_budget": 40
+    },
+    {
+      "key": "ui.scrapyard",
+      "english": "Scrapyard",
+      "context": "chapter title",
+      "kind": "ui"
+    },
+    {
+      "key": "ui.hint",
+      "english": "Collect bolts",
+      "context": "tutorial",
+      "kind": "ui"
+    }
+  ]
+}

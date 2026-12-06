@@ -1,0 +1,12 @@
+{
+  "format": "wav",
+  "duration_sec": 0.1,
+  "sample_rate": 44100,
+  "channels": 1,
+  "peak": 0.5,
+  "loudness_lufs": -20.0,
+  "loop_seam_ok": true,
+  "sample_accurate_seam": true,
+  "waveform_preview": true,
+  "playback": true
+}

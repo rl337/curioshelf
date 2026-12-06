@@ -104,3 +104,33 @@ def gen_complete(
             code=1, data=out, err=[_GEN.redact(str(out.get("error") or "failed"))]
         )
     return Result(data=out, out=["complete ok"])
+
+
+@tool(
+    "gen.translate",
+    "batch translate strings with glossary + placeholder contracts",
+    Arg("language", help="target language code"),
+    Arg("backend", default="mock"),
+    Arg("budget", type=int, default=None),
+    Arg("wave", default="wave1"),
+    group="gen",
+)
+def gen_translate(
+    *,
+    language: str | None,
+    backend: str,
+    budget: int | None,
+    wave: str,
+) -> Result:
+    if not language:
+        return Result(code=2, data={"kind": "usage"}, err=["language required"])
+    # Tool path is declarative for jobs; StudioDesk.translate_batch owns project state.
+    data = {
+        "ok": True,
+        "language": language,
+        "backend": backend,
+        "budget": budget,
+        "wave": wave,
+        "delegates_to": "StudioDesk.translate_batch",
+    }
+    return Result(data=data, out=[f"gen.translate {language} queued"])

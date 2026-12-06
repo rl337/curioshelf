@@ -19,6 +19,7 @@ from curioshelf.assets.manifest import ManifestRoundTripService
 from curioshelf.assets.measure import ImageMeasureService
 from curioshelf.assets.mesh import MeshMeasureService
 from curioshelf.assets.svg import SvgMeasureService
+from curioshelf.audio import AudioService
 from curioshelf.avatars import AvatarService
 from curioshelf.gen import (
     CandidateService,
@@ -31,6 +32,7 @@ from curioshelf.host.plugins import HostPluginRegistry
 from curioshelf.host.tokens import TokenService
 from curioshelf.kinds.completeness import CompletenessService
 from curioshelf.kinds.store import ProjectKindsStore
+from curioshelf.l10n import L10nService
 from curioshelf.packs import PackService
 from curioshelf.project_kinds import ProjectKinds, load_kinds_file
 from curioshelf.web import graph
@@ -104,6 +106,8 @@ class StudioState:
     last_job_id: str | None = None
     last_question_id: str | None = None
     contact_sheet: dict[str, Any] | None = None
+    localization_table: dict[str, Any] | None = None
+    listening: dict[str, Any] | None = None
     last_error: str | None = None
     log: list[str] = field(default_factory=list)
 
@@ -135,6 +139,8 @@ class StudioDesk:
         svg: SvgMeasureService,
         packs: PackService,
         avatars: AvatarService,
+        l10n: L10nService,
+        audio: AudioService,
     ) -> None:
         from curioshelf.web.session import WebSession as _WebSession
 
@@ -157,6 +163,8 @@ class StudioDesk:
         self.svg = svg
         self.packs = packs
         self.avatars = avatars
+        self.l10n = l10n
+        self.audio = audio
         self.state = StudioState()
 
     # --- dispatch -------------------------------------------------------------
@@ -269,6 +277,22 @@ class StudioDesk:
             "export_roster": self.export_roster,
             "fan_out_lock": self.fan_out_lock,
             "mark_lock_changed": self.mark_lock_changed,
+            # Product verbs (GA M6): localization + audio.
+            "import_strings": self.import_strings,
+            "translate_batch": self.translate_batch,
+            "mark_l10n_source_changed": self.mark_l10n_source_changed,
+            "open_localization_table": self.open_localization_table,
+            "approve_translation": self.approve_translation,
+            "export_l10n_overlays": self.export_l10n_overlays,
+            "export_l10n_check": self.export_l10n_check,
+            "measure_audio": self.measure_audio,
+            "open_listening_review": self.open_listening_review,
+            "listening_accept": self.listening_accept,
+            "audio_prescreen": self.audio_prescreen,
+            "verify_audio": self.verify_audio,
+            "mark_harmony_changed": self.mark_harmony_changed,
+            "import_audio_kit": self.import_audio_kit,
+            "export_audio_kit": self.export_audio_kit,
         }
 
     def structure_catalog(self) -> list[dict[str, Any]]:
@@ -339,6 +363,8 @@ class StudioDesk:
             "last_job_id": st.last_job_id,
             "last_question_id": st.last_question_id,
             "contact_sheet": st.contact_sheet,
+            "localization_table": st.localization_table,
+            "listening": st.listening,
             "tool_names": self._tool_names(),
             "last_error": st.last_error,
             "log": list(st.log),
@@ -1598,6 +1624,251 @@ class StudioDesk:
             self._persist_kinds()
         return out
 
+    # --- M6: localization + audio --------------------------------------------
+
+    def import_strings(
+        self,
+        *,
+        extract_path: str | Path,
+        kind: str = "string-key",
+    ) -> dict[str, Any]:
+        """Product: import string entities from host extract (GA-34)."""
+        out = self.l10n.import_strings(
+            self.state.project_kinds, extract_path=Path(extract_path), kind=kind
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def translate_batch(
+        self,
+        *,
+        language: str,
+        keys: list[str] | None = None,
+        glossary: dict[str, str] | None = None,
+        backend: str = "mock",
+        budget: int | None = None,
+        wave: str = "wave1",
+    ) -> dict[str, Any]:
+        """Product: gen.translate batches with glossary + placeholders (GA-35)."""
+        out = self.l10n.translate_batch(
+            self.state.project_kinds,
+            language=language,
+            keys=keys,
+            glossary=glossary,
+            backend=backend,
+            budget=budget,
+            wave=wave,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def mark_l10n_source_changed(
+        self,
+        *,
+        entity_id: str | None = None,
+        glossary_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: English/glossary change marks affected translations stale (GA-36)."""
+        out = self.l10n.mark_source_changed(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            glossary_key=glossary_key,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def open_localization_table(
+        self,
+        *,
+        language: str,
+        stale_only: bool = False,
+        wave: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: Interactive localization table browse (GA-UX-07 / GA-36)."""
+        out = self.l10n.review_table(
+            self.state.project_kinds,
+            language=language,
+            stale_only=stale_only,
+            wave=wave,
+            status=status,
+        )
+        if out.get("ok"):
+            table = out.get("table")
+            self.state.localization_table = table
+            self.state.tool = "interactive"
+            self.state.document_open = True
+            self.state.document = {
+                "id": f"l10n:{language}",
+                "name": f"Localization {language}",
+                "kind": "localization_table",
+                "localization_table": table,
+                "interactive_browse": True,
+            }
+        return out
+
+    def approve_translation(
+        self,
+        *,
+        entity_id: str,
+        language: str,
+        target: str | None = None,
+        actor: str = "pbd.artlead",
+    ) -> dict[str, Any]:
+        out = self.l10n.approve_translation(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            language=language,
+            target=target,
+            actor=actor,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def export_l10n_overlays(
+        self,
+        *,
+        dest_root: str | Path,
+        languages: list[str],
+    ) -> dict[str, Any]:
+        """Product: deterministic l10n/<lang>.json export (GA-37)."""
+        return self.l10n.export_overlays(
+            self.state.project_kinds,
+            dest_root=Path(dest_root),
+            languages=languages,
+        )
+
+    def export_l10n_check(
+        self,
+        *,
+        game_root: str | Path,
+        languages: list[str],
+    ) -> dict[str, Any]:
+        """Product: export --check for overlay drift (GA-37)."""
+        out = self.l10n.export_check(
+            self.state.project_kinds,
+            game_root=Path(game_root),
+            languages=languages,
+        )
+        self.state.tool = "runs"
+        return out
+
+    def measure_audio(
+        self,
+        *,
+        path: str | Path,
+        entity_id: str | None = None,
+        state: str = "stem",
+    ) -> dict[str, Any]:
+        """Product: measure audio duration/loudness/loop seam (GA-38)."""
+        record = self.audio.measure(Path(path))
+        if entity_id and entity_id in self.state.project_kinds.entities:
+            ent = self.state.project_kinds.entities[entity_id]
+            slot = dict(ent.states.get(state) or {})
+            slot["measurement"] = record
+            ent.states[state] = slot
+            self._persist_kinds()
+        return {
+            "ok": True,
+            "measurement": record,
+            "waveform_preview": bool(record.get("waveform_preview")),
+            "playback": bool(record.get("playback")),
+            "entity_id": entity_id,
+        }
+
+    def open_listening_review(
+        self,
+        *,
+        entity_id: str,
+        state: str = "stem",
+    ) -> dict[str, Any]:
+        """Product: listening-review pane (GA-UX-06 / GA-40)."""
+        out = self.audio.open_listening_review(
+            self.state.project_kinds, entity_id=entity_id, state=state
+        )
+        if out.get("ok"):
+            pane = out.get("listening") or out.get("pane")
+            self.state.listening = pane
+            self.state.tool = "media"
+            self.state.active_tab = "listening"
+            self.state.document_open = True
+            self.state.document = {
+                "id": entity_id,
+                "name": entity_id,
+                "kind": "listening_review",
+                "listening": pane,
+                "primary_ui": "listening_pane",
+            }
+            self._persist_kinds()
+        return out
+
+    def listening_accept(
+        self,
+        *,
+        entity_id: str,
+        state: str = "stem",
+        actor: str = "pbd.artlead",
+        accept: bool = True,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        out = self.audio.listening_accept(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            state=state,
+            actor=actor,
+            accept=accept,
+            reason=reason,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def audio_prescreen(
+        self,
+        *,
+        entity_id: str,
+        state: str = "stem",
+    ) -> dict[str, Any]:
+        return self.audio.prescreen(
+            self.state.project_kinds, entity_id=entity_id, state=state
+        )
+
+    def verify_audio(
+        self,
+        *,
+        entity_id: str,
+        contract: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: music/effect verify rules (GA-41)."""
+        out = self.audio.verify_audio(
+            self.state.project_kinds, entity_id=entity_id, contract=contract
+        )
+        self._persist_kinds()
+        return out
+
+    def mark_harmony_changed(self, *, entity_id: str) -> dict[str, Any]:
+        out = self.audio.mark_harmony_changed(
+            self.state.project_kinds, entity_id=entity_id
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def import_audio_kit(self, *, kit_path: str | Path) -> dict[str, Any]:
+        out = self.audio.import_kit(self.state.project_kinds, kit_path=Path(kit_path))
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def export_audio_kit(self, *, dest_path: str | Path) -> dict[str, Any]:
+        return self.audio.export_kit(
+            self.state.project_kinds, dest_path=Path(dest_path)
+        )
+
     def _persist_kinds(self) -> None:
         root = self.state.project_root or self.session.app.current_project_path
         if root is not None:
@@ -1701,7 +1972,10 @@ class StudioDesk:
             "tabs": list(doc.get("tabs") or []),
             "preview": preview,
             "contact_sheet": doc.get("contact_sheet"),
+            "localization_table": doc.get("localization_table"),
+            "listening": doc.get("listening"),
             "primary_ui": doc.get("primary_ui"),
+            "interactive_browse": doc.get("interactive_browse"),
             "badge": doc.get("badge"),
             "channel": doc.get("channel"),
             "composition_unit": doc.get("composition_unit"),

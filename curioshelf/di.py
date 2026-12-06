@@ -18,6 +18,7 @@ from curioshelf.assets.manifest import (
 from curioshelf.assets.measure import ImageMeasureService, PillowImageMeasure
 from curioshelf.assets.mesh import DefaultMeshMeasure, MeshMeasureService
 from curioshelf.assets.svg import DefaultSvgMeasure, SvgMeasureService
+from curioshelf.audio import AudioService, DefaultAudioService
 from curioshelf.avatars import AvatarService, DefaultAvatarService
 from curioshelf.gen import (
     CandidateService,
@@ -37,6 +38,7 @@ from curioshelf.kinds.completeness import (
     DefaultCompletenessService,
 )
 from curioshelf.kinds.store import FilesystemProjectKindsStore, ProjectKindsStore
+from curioshelf.l10n import DefaultL10nService, L10nService
 from curioshelf.packs import DefaultPackService, PackService
 
 
@@ -60,6 +62,8 @@ class CurioShelfConfig(Config):
         self.register(SvgMeasureService, DefaultSvgMeasure)
         self.register(PackService, DefaultPackService)
         self.register(AvatarService, DefaultAvatarService)
+        self.register(L10nService, DefaultL10nService)
+        self.register(AudioService, DefaultAudioService)
 
 
 class MemoryKindsConfig(CurioShelfConfig):
@@ -100,4 +104,6 @@ def inject_studio_desk(session: Any, *, config: Optional[Config] = None) -> Any:
         svg=inj.inject(SvgMeasureService),
         packs=inj.inject(PackService),
         avatars=inj.inject(AvatarService),
+        l10n=inj.inject(L10nService),
+        audio=inj.inject(AudioService),
     )
