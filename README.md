@@ -14,11 +14,15 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
 - Product surface aims at industry CMS practice: graph-first shell with peer
   **Editorial** (video + copy) and **Interactive** (game/dialogue) pillars —
   see [PRODUCT_SURFACE_REQUIREMENTS.md](PRODUCT_SURFACE_REQUIREMENTS.md).
+  Game-host pipeline (Pale Blue Dot, Boulder Roll, FOLK as one host): tracking
+  [#12](https://github.com/rl337/curioshelf/issues/12), acceptance stories in
+  [USER_STORIES_GAME_ASSETS.md](USER_STORIES_GAME_ASSETS.md).
   Studio actions: `StudioDesk` / `StudioHarness` (`curioshelf.web`) — same verbs as the
-  UI, acceptance via `tests/test_studio_acceptance.py` (STU-01…18, no Chromium).
+  UI, acceptance via `tests/test_studio_acceptance.py` (STU-*) and MechaHarness-shaped
+  YAML stages under `tests/stories/suites/` (first: **GA-01** project kinds).
   Product tools: `curioshelf.tools` (`sprites.*`, `folk.*`) via `run_tool` / `/api/v1/tools`.
   FOLK pipelines: `from folk.asset_ops import run_asset_op, judge_text` (OpenAI judges via `folk.inference.*`).
-  Coverage: `pytest tests/test_studio_acceptance.py --cov=curioshelf` (web/cms/tools focus).
+  Coverage: `pytest tests/test_studio_acceptance.py tests/stories --cov=curioshelf`.
 
 ### Game asset mode
 

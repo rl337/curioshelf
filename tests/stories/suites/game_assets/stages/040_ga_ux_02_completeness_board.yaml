@@ -1,0 +1,80 @@
+id: ga_ux_02_completeness_board
+suite: game_assets
+milestone: M1
+persona: mina.ashton
+title: Completeness board with facets
+narrative: >
+  Mina declares kinds and creates incomplete pieces. She opens the completeness
+  board facet missing_required_state and sees both pieces with a non-empty list.
+  Facet counts match query_completeness. Opening below_final similarly lists
+  them. Opening stale when nothing is stale shows an empty board whose next
+  action tells her what to do (OBJ-9) — not a blank dead end.
+implementation: >
+  Product verbs: open_facet, query_completeness. CompletenessService injected via
+  curioshelf.di; facet next actions from FACET_NEXT_ACTION.
+validation: >
+  open_facet missing_required_state list_count=2; facets align with
+  query_completeness; open_facet stale yields empty_next_action nonempty.
+footnotes:
+  - "GA-UX-02 / INT-18 OBJ-9"
+  - "Milestone M1"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-board
+        path: "{workspace}/pbd-board"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/pbd-board"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Burnt wire
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-rust-bolt
+        name: Rust bolt
+  - do:
+      query_completeness: {}
+    expect:
+      - {kind: gte, key: result.facets.missing_required_state, value: 2}
+      - {kind: gte, key: result.facets.below_final, value: 2}
+  - do:
+      open_facet:
+        facet: missing_required_state
+    expect:
+      - {kind: equals, key: observe.active_facet, value: missing_required_state}
+      - {kind: equals, key: observe.list_count, value: 2}
+      - {kind: includes, key: observe.document_ids, value: junk-burnt-wire}
+      - {kind: equals, key: observe.completeness_facets.missing_required_state, value: 2}
+  - do:
+      open_facet:
+        facet: below_final
+    expect:
+      - {kind: equals, key: observe.active_facet, value: below_final}
+      - {kind: equals, key: observe.list_count, value: 2}
+  - do:
+      open_facet:
+        facet: stale
+    expect:
+      - {kind: equals, key: observe.active_facet, value: stale}
+      - {kind: equals, key: observe.list_count, value: 0}
+      - {kind: nonempty, key: observe.empty_next_action}
+      - {kind: contains, key: observe.empty_next_action, value: regenerate}
+complete:
+  expect:
+    - {kind: gte, key: observe.completeness_facets.missing_required_state, value: 2}
+    - {kind: includes, key: observe.tools, value: interactive}
+cleanup: []

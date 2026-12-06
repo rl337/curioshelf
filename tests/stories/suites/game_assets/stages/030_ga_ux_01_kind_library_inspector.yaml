@@ -1,0 +1,115 @@
+id: ga_ux_01_kind_library_inspector
+suite: game_assets
+milestone: M1
+persona: pbd.artlead
+title: Kind library + sticky inspector beside peer kinds
+narrative: >
+  PBD Art Lead opens a project with declared match3-piece kinds and two pieces.
+  They switch to Interactive, browse match3-piece, open Burnt wire in the
+  inspector, then open Rust bolt — the inspector stays open (sticky) and shows
+  status, missing required states, and structured fields without a raw JSON
+  dump. Editorial and Media remain peer tools; switching to Editorial does not
+  hide project kinds or invent a game-only mode. Story Characters remain in
+  Structure.
+implementation: >
+  Product verbs only: declare_kinds, create_entity, show_tool, select_structure,
+  open_document (sticky inspector), show_tool editorial/media. StudioDesk via
+  curioshelf.di (ProjectKindsStore + CompletenessService injected).
+validation: >
+  inspector_sticky true across two open_document calls; document.missing_states
+  and status present; tools include editorial+media+interactive; project_kind_ids
+  survive editorial switch; character structure still selectable.
+footnotes:
+  - "GA-UX-01 / PRODUCT_SURFACE INT-1 INT-4"
+  - "Milestone M1"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-ux
+        path: "{workspace}/pbd-ux"
+        mode: both
+        author: pbd.artlead
+  - do:
+      open_project:
+        path: "{workspace}/pbd-ux"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Burnt wire
+        metadata: {tier: 1}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-rust-bolt
+        name: Rust bolt
+        metadata: {tier: 1}
+  - do:
+      show_tool:
+        tool: interactive
+    expect:
+      - {kind: equals, key: observe.tool, value: interactive}
+      - {kind: includes, key: observe.tools, value: editorial}
+      - {kind: includes, key: observe.tools, value: media}
+      - {kind: includes, key: observe.tools, value: interactive}
+  - do:
+      select_structure:
+        structure_id: match3-piece
+    expect:
+      - {kind: equals, key: observe.list_count, value: 2}
+  - do:
+      open_document:
+        entity_id: junk-burnt-wire
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: "true", key: observe.inspector_sticky}
+      - {kind: equals, key: observe.document.kind, value: match3-piece}
+      - {kind: equals, key: observe.document.status, value: placeholder}
+      - {kind: includes, key: observe.document.missing_states, value: still}
+      - {kind: "false", key: observe.document.complete}
+  - do:
+      open_document:
+        entity_id: junk-rust-bolt
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: "true", key: observe.inspector_sticky}
+      - {kind: equals, key: observe.selected_id, value: junk-rust-bolt}
+      - {kind: equals, key: observe.document.name, value: Rust bolt}
+      - {kind: includes, key: observe.document.required_states, value: strip}
+  - do:
+      show_tool:
+        tool: editorial
+    expect:
+      - {kind: equals, key: observe.tool, value: editorial}
+      - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+      - {kind: includes, key: observe.structure_sections, value: Interactive}
+      - {kind: includes, key: observe.structure_sections, value: Checkout}
+  - do:
+      show_tool:
+        tool: media
+    expect:
+      - {kind: equals, key: observe.tool, value: media}
+      - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+  - do:
+      show_tool:
+        tool: structure
+  - do:
+      select_structure:
+        structure_id: character
+    expect:
+      - {kind: equals, key: observe.structure_label, value: Characters}
+complete:
+  expect:
+    - {kind: includes, key: observe.tools, value: editorial}
+    - {kind: includes, key: observe.tools, value: media}
+    - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+    - {kind: includes, key: observe.structure_sections, value: Interactive}
+cleanup: []

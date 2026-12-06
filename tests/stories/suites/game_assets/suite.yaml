@@ -1,0 +1,29 @@
+id: game_assets
+title: Game asset host — CurioShelf production continuum
+persona: mina.ashton
+execution:
+  mode: parallel
+description: >
+  Acceptance for project kinds, import/export, gen, review chrome. Stories are
+  peer production components (media ↔ game assets), not a game-only silo.
+  Stages carry milestone: M1…M6 — implement and ship each milestone as a whole
+  product slice (see USER_STORIES_GAME_ASSETS.md § Implementation milestones).
+milestones:
+  M1:
+    title: Kind library + completeness
+    stories: [GA-01, GA-02, GA-UX-01, GA-UX-02]
+  M2:
+    title: Manifest round-trip + image measure + export
+    stories: [GA-03, GA-04, GA-05, GA-06, GA-07, GA-08, GA-UX-03]
+  M3:
+    title: Host plugins + headless drive
+    stories: [GA-09, GA-10, GA-11, GA-12, GA-13, GA-14, GA-15, GA-UX-04]
+  M4:
+    title: Match-3 regen loop
+    stories: [GA-16, GA-17, GA-18, GA-19, GA-20, GA-21, GA-22, GA-23, GA-24, GA-25, GA-26, GA-27, GA-UX-05]
+  M5:
+    title: Packs, 3D/SVG, avatars, FOLK fan-out
+    stories: [GA-28, GA-29, GA-30, GA-31, GA-32, GA-33]
+  M6:
+    title: Localization + audio
+    stories: [GA-34, GA-35, GA-36, GA-37, GA-38, GA-39, GA-40, GA-41, GA-UX-06, GA-UX-07]

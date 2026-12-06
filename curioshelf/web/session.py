@@ -25,11 +25,14 @@ class WebSession:
 
     @property
     def desk(self) -> Any:
-        """Sanity-like studio action layer shared by HTTP and StudioHarness."""
-        if self._desk is None:
-            from curioshelf.web.studio import StudioDesk
+        """Sanity-like studio action layer shared by HTTP and StudioHarness.
 
-            self._desk = StudioDesk(self)
+        Built via ``curioshelf.di`` so kinds store + completeness are injected.
+        """
+        if self._desk is None:
+            from curioshelf.di import inject_studio_desk
+
+            self._desk = inject_studio_desk(self)
         return self._desk
 
     def status(self) -> dict[str, Any]:

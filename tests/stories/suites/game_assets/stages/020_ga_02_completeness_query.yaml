@@ -1,0 +1,86 @@
+id: ga_02_completeness_query
+suite: game_assets
+milestone: M1
+persona: mina.ashton
+title: Query completeness / below-status for a kind
+narrative: >
+  Mina has declared kinds and created two match3-piece entities that are still
+  missing required states at placeholder. She asks the product for everything
+  of kind match3-piece below final, and for anything missing the still state.
+  Completeness facets on the desk match those queries so Studio boards and CLI
+  stay honest — not a CLI-only report.
+implementation: >
+  Product verb query_completeness(kind, below, missing_state); observe.completeness_facets
+  from the same counters. Builds on declare_kinds / create_entity (M1).
+validation: >
+  query_completeness returns both entity ids for below=final and missing_state=still;
+  facets.missing_required_state and below_final >= 2; empty unknown-kind filter count 0.
+footnotes:
+  - "Issue #1 — completeness queries"
+  - "Milestone M1 — kind library + completeness"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-board
+        path: "{workspace}/pbd-board"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/pbd-board"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Burnt wire
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-rust-bolt
+        name: Rust bolt
+  - do:
+      create_entity:
+        kind: br-prop
+        entity_id: broadleaf
+        name: Broadleaf
+  - do:
+      query_completeness:
+        kind: match3-piece
+        below: final
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: includes, key: result.ids, value: junk-burnt-wire}
+      - {kind: includes, key: result.ids, value: junk-rust-bolt}
+  - do:
+      query_completeness:
+        kind: match3-piece
+        missing_state: still
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: includes, key: result.ids, value: junk-burnt-wire}
+  - do:
+      query_completeness:
+        kind: match3-piece
+        below: placeholder
+    expect:
+      - {kind: equals, key: result.count, value: 0}
+  - do:
+      query_completeness: {}
+    expect:
+      - {kind: gte, key: result.facets.missing_required_state, value: 3}
+      - {kind: gte, key: result.facets.below_final, value: 3}
+      - {kind: equals, key: result.facets.by_kind.match3-piece, value: 2}
+      - {kind: equals, key: observe.completeness_facets.by_kind.match3-piece, value: 2}
+complete:
+  expect:
+    - {kind: gte, key: observe.completeness_facets.missing_required_state, value: 3}
+    - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+cleanup: []

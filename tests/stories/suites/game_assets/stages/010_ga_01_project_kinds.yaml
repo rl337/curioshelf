@@ -1,0 +1,106 @@
+id: ga_01_project_kinds
+suite: game_assets
+milestone: M1
+persona: mina.ashton
+title: Declare project game kinds and required state slots
+narrative: >
+  Mina onboards a Pale Blue Dot mini project. She creates the project, declares
+  host kinds (match3-piece, chain-tier, br-prop) with a placeholder→final ladder
+  into project config, then switches to the Interactive lens where those kinds
+  browse beside story kinds. She creates a match3-piece entity; required state
+  slots appear empty so completeness is false. Opening the document uses the
+  same inspector chrome as other entities. An undeclared kind is refused. She
+  can still select Characters in Structure — story kinds were not replaced.
+implementation: >
+  Product verbs: create_project, open_project, declare_kinds (writes
+  curioshelf.json kinds), show_tool interactive (opens Interactive kind browse),
+  create_entity, select_structure, open_document. Persistence via
+  curioshelf.project_kinds. No test-only register/open_kind_entity hooks.
+validation: >
+  complete.expect on project_kind_ids, Interactive+Checkout sections, ladder,
+  document.complete false with missing still/strip/vector; expect_error on
+  unknown kind; character structure still selectable.
+footnotes:
+  - "Issue #1 — project-defined kinds + required states"
+  - "Milestone M1 — kind library + completeness"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-mini
+        path: "{workspace}/pbd-mini"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/pbd-mini"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+    expect:
+      - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+      - {kind: includes, key: observe.project_kind_ids, value: br-prop}
+      - {kind: includes, key: observe.structure_sections, value: Interactive}
+      - {kind: includes, key: observe.structure_sections, value: Checkout}
+      - {kind: equals, key: observe.status_ladder, value: [placeholder, intermediate, rendered, final]}
+  - do:
+      show_tool:
+        tool: interactive
+    expect:
+      - {kind: equals, key: observe.tool, value: interactive}
+      - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+      - {kind: nonempty, key: observe.structure_id}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Burnt wire
+        metadata: {tier: 1, size: [64, 64]}
+    expect:
+      - {kind: "false", key: result.entity.complete}
+      - {kind: equals, key: result.entity.state_count, value: 3}
+      - {kind: includes, key: result.entity.missing_states, value: still}
+  - do:
+      create_entity:
+        kind: not-a-declared-kind
+        entity_id: ghost
+    expect_error: unknown kind
+  - do:
+      select_structure:
+        structure_id: match3-piece
+    expect:
+      - {kind: equals, key: observe.structure_id, value: match3-piece}
+      - {kind: equals, key: observe.list_count, value: 1}
+      - {kind: includes, key: observe.document_ids, value: junk-burnt-wire}
+  - do:
+      open_document:
+        entity_id: junk-burnt-wire
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: "false", key: observe.document.complete}
+      - {kind: equals, key: observe.document.kind, value: match3-piece}
+      - {kind: equals, key: observe.document.state_count, value: 3}
+      - {kind: includes, key: observe.document.missing_states, value: still}
+      - {kind: includes, key: observe.document.missing_states, value: strip}
+      - {kind: includes, key: observe.document.missing_states, value: vector}
+  - do:
+      show_tool:
+        tool: structure
+  - do:
+      select_structure:
+        structure_id: character
+    expect:
+      - {kind: equals, key: observe.structure_id, value: character}
+      - {kind: equals, key: observe.structure_label, value: Characters}
+complete:
+  expect:
+    - {kind: includes, key: observe.project_kind_ids, value: match3-piece}
+    - {kind: includes, key: observe.structure_sections, value: Interactive}
+    - {kind: includes, key: observe.structure_sections, value: Checkout}
+    - {kind: equals, key: observe.status_ladder, value: [placeholder, intermediate, rendered, final]}
+    - {kind: gte, key: observe.completeness_facets.missing_required_state, value: 1}
+cleanup: []

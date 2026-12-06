@@ -14,10 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from curioshelf.kinds.completeness import CompletenessService
+from curioshelf.kinds.store import ProjectKindsStore
+from curioshelf.project_kinds import ProjectKinds, load_kinds_file
 from curioshelf.web import graph
 
-# Must stay aligned with curioshelf/web/static/js/app.js STRUCTURE.
-STRUCTURE: list[dict[str, Any]] = [
+# Must stay aligned with curioshelf/web/static/js/app.js STRUCTURE (base story kinds).
+BASE_STRUCTURE: list[dict[str, Any]] = [
     {
         "section": "Checkout",
         "items": [
@@ -43,15 +46,21 @@ STRUCTURE: list[dict[str, Any]] = [
     },
 ]
 
+# Back-compat alias — static catalog without project kinds.
+STRUCTURE = BASE_STRUCTURE
+
 TOOLS = ("structure", "media", "runs", "editorial", "interactive", "ops")
 
 
-def structure_item(structure_id: str) -> dict[str, Any]:
-    for group in STRUCTURE:
+def structure_item(
+    structure_id: str, catalog: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    groups = catalog if catalog is not None else BASE_STRUCTURE
+    for group in groups:
         for item in group["items"]:
             if item["id"] == structure_id:
                 return item
-    return STRUCTURE[0]["items"][0]
+    return groups[0]["items"][0]
 
 
 @dataclass
@@ -67,15 +76,35 @@ class StudioState:
     documents: list[dict[str, Any]] = field(default_factory=list)
     document: dict[str, Any] | None = None
     runs: dict[str, Any] | None = None
+    project_kinds: ProjectKinds = field(default_factory=ProjectKinds)
+    project_root: Path | None = None
+    active_facet: str | None = None
+    empty_next_action: str | None = None
     last_error: str | None = None
     log: list[str] = field(default_factory=list)
 
 
 class StudioDesk:
-    """Stateful studio chrome + verbs over a ``WebSession``."""
+    """Stateful studio chrome + verbs over a ``WebSession``.
 
-    def __init__(self, session: Any) -> None:
+    Construct via ``curioshelf.di.inject_studio_desk(session)`` so
+    ``ProjectKindsStore`` and ``CompletenessService`` are injected — do not
+    new-up filesystem stores inside verbs.
+    """
+
+    def __init__(
+        self,
+        session: "WebSession",
+        kinds_store: ProjectKindsStore,
+        completeness: CompletenessService,
+    ) -> None:
+        from curioshelf.web.session import WebSession as _WebSession
+
+        if not isinstance(session, _WebSession):
+            raise TypeError("StudioDesk requires a WebSession")
         self.session = session
+        self.kinds_store = kinds_store
+        self.completeness = completeness
         self.state = StudioState()
 
     # --- dispatch -------------------------------------------------------------
@@ -126,21 +155,54 @@ class StudioDesk:
             "list_tools": self.list_tools,
             "run_tool": self.run_tool,
             "refresh": self.refresh,
+            # Product verbs (GA M1): kinds are project config; entities/docs share chrome.
+            "declare_kinds": self.declare_kinds,
+            "create_entity": self.create_entity,
+            "query_completeness": self.query_completeness,
+            "open_facet": self.open_facet,
         }
+
+    def structure_catalog(self) -> list[dict[str, Any]]:
+        """Base story/VCS kinds plus project game kinds (peer Interactive section)."""
+        catalog = [dict(section=g["section"], items=list(g["items"])) for g in BASE_STRUCTURE]
+        project_items = self.state.project_kinds.structure_items()
+        if project_items:
+            catalog.append({"section": "Interactive", "items": project_items})
+        return catalog
 
     def observe(self) -> dict[str, Any]:
         """Structured chrome snapshot for acceptance asserts (no DOM)."""
         st = self.state
-        item = structure_item(st.structure_id)
+        catalog = self.structure_catalog()
+        if st.active_facet and str(st.structure_id).startswith("facet:"):
+            item = {
+                "id": st.structure_id,
+                "label": f"Facet: {st.active_facet}",
+                "kind": None,
+            }
+        else:
+            item = structure_item(st.structure_id, catalog)
         cms = graph.cms_info(self.session)
         docs = self._filtered_documents()
+        project_path = st.project_root or self.session.app.current_project_path
+        title = "CurioShelf"
+        if cms.get("open"):
+            title = cms.get("run_id") or cms.get("universe") or title
+        elif project_path:
+            title = Path(project_path).name
         return {
             "tool": st.tool,
             "tools": list(TOOLS),
             "structure_id": st.structure_id,
             "structure_label": item["label"],
             "structure_kind": item["kind"],
-            "structure_catalog": STRUCTURE,
+            "structure_catalog": catalog,
+            "structure_sections": [g["section"] for g in catalog],
+            "project_kind_ids": st.project_kinds.kind_ids(),
+            "status_ladder": list(st.project_kinds.status_ladder),
+            "completeness_facets": self._completeness_facets(),
+            "active_facet": st.active_facet,
+            "empty_next_action": st.empty_next_action,
             "list_open": st.list_open,
             "list_filter": st.list_filter,
             "list_count": len(docs),
@@ -152,13 +214,10 @@ class StudioDesk:
             "rev": st.rev,
             "cms": cms,
             "cms_open": bool(cms.get("open")),
-            "workspace_title": (
-                (cms.get("run_id") or cms.get("universe") or "CurioShelf")
-                if cms.get("open")
-                else "CurioShelf"
-            ),
+            "workspace_title": title,
             "principal": cms.get("principal"),
             "document": self._document_summary(st.document),
+            "inspector_sticky": bool(st.document_open and st.selected_id),
             "runs_summary": (st.runs or {}).get("counts") if st.runs else None,
             "tool_names": self._tool_names(),
             "last_error": st.last_error,
@@ -223,26 +282,57 @@ class StudioDesk:
         self.state.tool = tool
         if tool == "runs":
             return self.reload_runs()
+        if tool == "interactive":
+            # Interactive lens: browse project kinds (peer to Structure checkout kinds).
+            items = self.state.project_kinds.structure_items()
+            if items:
+                return self.select_structure(structure_id=items[0]["id"])
+            self.state.list_open = True
+            self.state.documents = []
+            return {"ok": True, "tool": tool, "list_count": 0}
         return {"ok": True, "tool": tool}
 
     def select_structure(self, *, structure_id: str) -> dict[str, Any]:
-        item = structure_item(structure_id)
+        catalog = self.structure_catalog()
+        item = structure_item(structure_id, catalog)
+        if item["id"] != structure_id and structure_id not in {
+            i["id"] for g in catalog for i in g["items"]
+        }:
+            return {"ok": False, "error": f"unknown structure {structure_id!r}"}
+        # Prefer exact id when present
+        for group in catalog:
+            for candidate in group["items"]:
+                if candidate["id"] == structure_id:
+                    item = candidate
+                    break
         self.state.structure_id = item["id"]
         self.state.selected_id = None
         self.state.trail = []
         self.state.document = None
         self.state.document_open = False
         self.state.list_open = True
-        return self._load_documents(kind=item["kind"])
+        self.state.active_facet = None
+        self.state.empty_next_action = None
+        kind = item.get("kind")
+        if item.get("origin") == "project_kind" or (
+            kind and kind in self.state.project_kinds.templates
+        ):
+            return self._load_kind_documents(kind=str(kind))
+        return self._load_documents(kind=kind)
 
     def filter_list(self, *, query: str = "") -> dict[str, Any]:
         self.state.list_filter = query or ""
         return {"ok": True, "list_count": len(self._filtered_documents())}
 
     def open_document(self, *, entity_id: str, reset: bool = True) -> dict[str, Any]:
-        data = graph.get_entity_node(self.session, entity_id, rev=self.state.rev)
-        if not data.get("ok"):
-            return {"ok": False, "error": data.get("error") or "could not load entity"}
+        # Project-kind entities share the same document chrome as CMS/checkout nodes.
+        kind_summary = self.state.project_kinds.entity_summary(entity_id)
+        if kind_summary is not None:
+            data = kind_summary
+        else:
+            data = graph.get_entity_node(self.session, entity_id, rev=self.state.rev)
+            if not data.get("ok"):
+                return {"ok": False, "error": data.get("error") or "could not load entity"}
         step = {
             "id": data.get("local_id") or data.get("id"),
             "name": data.get("name"),
@@ -360,11 +450,169 @@ class StudioDesk:
             mode=mode,
             universe_id=universe_id,
         )
-        return {"ok": bool(out.get("ok")), **out}
+        ok = bool(out.get("ok"))
+        if ok and path:
+            self.state.project_root = Path(path)
+            self.state.project_kinds = ProjectKinds()
+        return {"ok": ok, **out}
 
     def open_project(self, *, path: str) -> dict[str, Any]:
         out = self.session.load_project(path)
-        return {"ok": bool(out.get("ok")), **out}
+        ok = bool(out.get("ok"))
+        if ok:
+            root = Path(path)
+            self.state.project_root = root
+            self.state.project_kinds = self.kinds_store.load(root)
+        return {"ok": ok, **out, "project_kind_ids": self.state.project_kinds.kind_ids()}
+
+    def declare_kinds(
+        self,
+        *,
+        kinds_path: str | Path | None = None,
+        kinds: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: Mina declares project kinds + status ladder into project config."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        self.state.project_root = root
+        if kinds_path is not None:
+            payload = load_kinds_file(Path(kinds_path))
+        elif kinds is not None:
+            payload = dict(kinds)
+        else:
+            return {"ok": False, "error": "kinds_path or kinds required"}
+        ladder = tuple(payload.get("status_ladder") or self.state.project_kinds.status_ladder)
+        self.state.project_kinds.status_ladder = ladder
+        templates = payload.get("templates") or payload.get("kinds") or {}
+        if not templates:
+            return {"ok": False, "error": "no templates in kinds payload"}
+        self.state.project_kinds.register_templates(templates)
+        self.kinds_store.save(root, self.state.project_kinds)
+        return {
+            "ok": True,
+            "project_kind_ids": self.state.project_kinds.kind_ids(),
+            "status_ladder": list(self.state.project_kinds.status_ladder),
+            "structure_sections": [g["section"] for g in self.structure_catalog()],
+        }
+
+    def create_entity(
+        self,
+        *,
+        kind: str,
+        entity_id: str,
+        name: str | None = None,
+        status: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: create an entity of a declared project kind (required states empty)."""
+        root = self.state.project_root or self.session.app.current_project_path
+        if kind not in self.state.project_kinds.templates:
+            return {
+                "ok": False,
+                "error": f"unknown kind {kind!r}; declare it in project kinds first",
+            }
+        try:
+            ent = self.state.project_kinds.create_entity(
+                kind=kind,
+                entity_id=entity_id,
+                name=name,
+                status=status,
+                metadata=metadata,
+            )
+        except (KeyError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        if root is not None:
+            self.kinds_store.save(Path(root), self.state.project_kinds)
+        summary = self.state.project_kinds.entity_summary(ent.id)
+        if self.state.tool == "interactive" or self.state.structure_id == kind:
+            self._load_kind_documents(kind=kind)
+        return {"ok": True, "entity": summary}
+
+    def query_completeness(
+        self,
+        *,
+        kind: str | None = None,
+        below: str | None = None,
+        missing_state: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: list entities below a status and/or missing a required state (GA-02)."""
+        return self.completeness.query(
+            self.state.project_kinds,
+            kind=kind,
+            below=below,
+            missing_state=missing_state,
+        )
+
+    def open_facet(self, *, facet: str) -> dict[str, Any]:
+        """Product: open a completeness smart-collection (GA-UX-02)."""
+        known = {
+            "below_final",
+            "missing_required_state",
+            "stale",
+            "pinned_stale",
+            "needs_review",
+        }
+        if facet not in known:
+            return {"ok": False, "error": f"unknown facet {facet!r}"}
+        facets = self.completeness.facets(self.state.project_kinds)
+        count = int(facets.get(facet) or 0)
+        self.state.active_facet = facet
+        self.state.tool = "interactive"
+        self.state.list_open = True
+        self.state.document_open = False
+        self.state.selected_id = None
+        self.state.document = None
+        self.state.empty_next_action = self.completeness.next_action(
+            facet, empty=(count == 0)
+        )
+
+        docs: list[dict[str, Any]] = []
+        for ent in self.state.project_kinds.entities.values():
+            summary = self.state.project_kinds.entity_summary(ent.id) or {}
+            missing = list(summary.get("missing_states") or [])
+            ladder = list(self.state.project_kinds.status_ladder)
+            final = ladder[-1] if ladder else "final"
+            status_idx = ladder.index(ent.status) if ent.status in ladder else -1
+            final_idx = ladder.index(final) if final in ladder else None
+            pinned = bool((ent.metadata or {}).get("pinned"))
+            stale = bool((ent.metadata or {}).get("stale"))
+            needs_review = bool((ent.metadata or {}).get("needs_review"))
+            match = False
+            if facet == "missing_required_state" and missing:
+                match = True
+            elif facet == "below_final" and final_idx is not None and status_idx < final_idx:
+                match = True
+            elif facet == "stale" and stale and not pinned:
+                match = True
+            elif facet == "pinned_stale" and stale and pinned:
+                match = True
+            elif facet == "needs_review" and needs_review:
+                match = True
+            if not match:
+                continue
+            docs.append(
+                {
+                    "id": ent.id,
+                    "local_id": ent.id,
+                    "name": ent.name,
+                    "kind": ent.kind,
+                    "origin": "project_kind",
+                    "complete": summary.get("complete"),
+                    "missing_states": missing,
+                    "status": ent.status,
+                }
+            )
+        self.state.documents = docs
+        self.state.structure_id = f"facet:{facet}"
+        return {
+            "ok": True,
+            "facet": facet,
+            "list_count": len(docs),
+            "empty_next_action": self.state.empty_next_action,
+            "facets": facets,
+        }
 
     def list_tools(self, *, group: str | None = None) -> dict[str, Any]:
         from curioshelf.tools import list_tools as _list
@@ -389,13 +637,23 @@ class StudioDesk:
         }
 
     def refresh(self) -> dict[str, Any]:
-        if self.state.list_open and self.session.app.is_cms_open():
-            self._load_documents(kind=structure_item(self.state.structure_id)["kind"])
+        if self.state.list_open:
+            item = structure_item(self.state.structure_id, self.structure_catalog())
+            kind = item.get("kind")
+            if item.get("origin") == "project_kind" or (
+                kind and kind in self.state.project_kinds.templates
+            ):
+                self._load_kind_documents(kind=str(kind))
+            elif self.session.app.is_cms_open():
+                self._load_documents(kind=kind)
         if self.state.selected_id:
             self.open_document(entity_id=self.state.selected_id, reset=False)
         return {"ok": True, "status": self.session.status()}
 
     # --- internals ------------------------------------------------------------
+
+    def _completeness_facets(self) -> dict[str, Any]:
+        return self.completeness.facets(self.state.project_kinds)
 
     @staticmethod
     def _tool_names() -> list[str]:
@@ -406,7 +664,32 @@ class StudioDesk:
         except Exception:  # noqa: BLE001
             return []
 
+    def _load_kind_documents(self, *, kind: str) -> dict[str, Any]:
+        docs = []
+        for ent in self.state.project_kinds.entities.values():
+            if ent.kind != kind:
+                continue
+            summary = self.state.project_kinds.entity_summary(ent.id) or {}
+            docs.append(
+                {
+                    "id": ent.id,
+                    "local_id": ent.id,
+                    "name": ent.name,
+                    "kind": ent.kind,
+                    "origin": "project_kind",
+                    "complete": summary.get("complete"),
+                    "missing_states": summary.get("missing_states"),
+                    "status": ent.status,
+                }
+            )
+        self.state.documents = docs
+        return {"ok": True, "list_count": len(self._filtered_documents()), "counts": {"kind": kind}}
+
     def _load_documents(self, *, kind: str | None) -> dict[str, Any]:
+        if not self.session.app.is_cms_open():
+            # Catalog browse still works without a universe (GA-01: story kinds remain).
+            self.state.documents = []
+            return {"ok": True, "list_count": 0, "counts": {"cms": False}}
         data = graph.list_entity_nodes(
             self.session, rev=self.state.rev, kind=kind, include_checkout=True
         )
@@ -443,14 +726,23 @@ class StudioDesk:
         if not doc:
             return None
         totals = doc.get("edge_totals") or {}
+        states = doc.get("states")
+        state_count = doc.get("state_count")
+        if state_count is None:
+            state_count = len(states or [])
         return {
             "id": doc.get("id") or doc.get("local_id"),
             "name": doc.get("name"),
             "kind": doc.get("kind"),
             "origin": doc.get("origin"),
+            "status": doc.get("status"),
+            "complete": doc.get("complete"),
+            "missing_states": list(doc.get("missing_states") or []),
+            "required_states": list(doc.get("required_states") or []),
+            "metadata": dict(doc.get("metadata") or {}),
             "edge_totals": totals,
             "attribute_labels": [a.get("label") for a in (doc.get("attributes") or [])],
-            "state_count": len(doc.get("states") or []),
+            "state_count": state_count,
             "outgoing_relations": [g.get("relation") for g in (doc.get("outgoing") or [])],
             "incoming_relations": [g.get("relation") for g in (doc.get("incoming") or [])],
             "walkable_out": [
