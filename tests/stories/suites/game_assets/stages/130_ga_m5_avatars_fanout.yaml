@@ -1,0 +1,88 @@
+id: ga_m5_avatars_fanout
+suite: game_assets
+milestone: M5
+persona: mina.ashton
+title: Avatar recipes, roster round-trip, character lock fan-out
+narrative: >
+  Mina imports an NPC roster as avatar recipe entities, freezes a recipe with
+  seed and builder version, runs audits that gate promotion, and exports the
+  roster unchanged. FOLK Host fans out a character lock across configurable
+  waves; changing the lock marks fan-out cells stale.
+implementation: >
+  Product verbs: import_roster, freeze_recipe, audit_recipe, export_roster,
+  fan_out_lock, mark_lock_changed. AvatarService via curioshelf.di.
+validation: >
+  Roster → captioned sheet; seed on freeze; audits pass when frozen; export
+  unchanged; waves configurable; lock change marks fan-out stale.
+footnotes:
+  - "GA-31…GA-33"
+  - "Milestone M5 — avatars + FOLK fan-out"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: m5-avatars
+        path: "{workspace}/m5-avatars"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/m5-avatars"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      import_roster:
+        roster_path: "{assets_dir}/npcs.json"
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: includes, key: result.imported, value: mira-scrap}
+      - {kind: nonempty, key: result.sheet}
+  - do:
+      freeze_recipe:
+        entity_id: mira-scrap
+        seed: 42
+        builder_version: "2"
+    expect:
+      - {kind: equals, key: result.seed, value: 42}
+      - {kind: equals, key: result.builder_version, value: "2"}
+      - {kind: "true", key: result.recipe.frozen}
+  - do:
+      audit_recipe:
+        entity_id: mira-scrap
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: "true", key: result.audits.topology}
+  - do:
+      export_roster:
+        dest_path: "{workspace}/npcs-export.json"
+    expect:
+      - {kind: "true", key: result.unchanged}
+      - {kind: equals, key: result.count, value: 2}
+  - do:
+      create_entity:
+        kind: character-lock
+        entity_id: rafe-lock
+        name: Rafe Lock
+  - do:
+      fan_out_lock:
+        entity_id: rafe-lock
+        template_id: character-lock
+        waves: [turnaround, emotions, portraits, map_sprite]
+    expect:
+      - {kind: "true", key: result.configurable}
+      - {kind: equals, key: result.waves, value: [turnaround, emotions, portraits, map_sprite]}
+  - do:
+      mark_lock_changed:
+        entity_id: rafe-lock
+    expect:
+      - {kind: includes, key: result.stale_waves, value: turnaround}
+      - {kind: includes, key: result.stale_waves, value: emotions}
+complete:
+  expect:
+    - {kind: includes, key: result.stale_waves, value: portraits}
+cleanup: []

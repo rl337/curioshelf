@@ -30,8 +30,12 @@ jobs:
         run: |
           python -m ruff check \
             curioshelf/assets \
+            curioshelf/avatars \
+            curioshelf/gen \
             curioshelf/host \
             curioshelf/kinds \
+            curioshelf/packs \
+            curioshelf/tools/gen.py \
             curioshelf/di.py \
             curioshelf/project_kinds.py \
             curioshelf/web/studio.py \
@@ -42,8 +46,12 @@ jobs:
         run: |
           python -m ruff format --check \
             curioshelf/assets \
+            curioshelf/avatars \
+            curioshelf/gen \
             curioshelf/host \
             curioshelf/kinds \
+            curioshelf/packs \
+            curioshelf/tools/gen.py \
             curioshelf/di.py \
             curioshelf/project_kinds.py \
             curioshelf/web/studio.py \

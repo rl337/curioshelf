@@ -1,0 +1,19 @@
+{
+  "templates": {
+    "match3-still": {
+      "id": "match3-still",
+      "version": "3",
+      "model": "sdxl/pbd-match3-v2.safetensors",
+      "criteria": [
+        "readable_64px",
+        "sibling_silhouette",
+        "transparent_bg",
+        "style_sheet",
+        "originality"
+      ],
+      "graph": {
+        "nodes": ["LoadCheckpoint", "KSampler", "SaveImage"]
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ Host projects (e.g. FOLK) register their own tool namespaces via plugins /
 ``import folk.host_tools`` — CurioShelf does not hard-import host packages.
 """
 
+import curioshelf.tools.gen  # register gen.* tools
 import curioshelf.tools.sprites  # noqa: F401  — register sprite tools
 from curioshelf.tools.registry import TOOLS, ToolFailed, execute, list_tools, ok
 

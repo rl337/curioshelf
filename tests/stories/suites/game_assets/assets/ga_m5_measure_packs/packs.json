@@ -1,0 +1,37 @@
+{
+  "packs": {
+    "base": {
+      "id": "base",
+      "version": "1.0.0",
+      "kind": "base",
+      "depends_on": []
+    },
+    "chapter-scrapyard": {
+      "id": "chapter-scrapyard",
+      "version": "1.0.0",
+      "kind": "chapter",
+      "depends_on": ["base"]
+    },
+    "lang-es": {
+      "id": "lang-es",
+      "version": "1.0.0",
+      "kind": "language",
+      "depends_on": ["base"]
+    }
+  },
+  "overlays": [
+    {
+      "chapter": "scrapyard",
+      "entries": {"title": "Scrapyard", "hint": "chapter-default"}
+    },
+    {
+      "language": "es",
+      "entries": {"title": "Chatarrería", "hint": "language-override"}
+    },
+    {
+      "region": "MX",
+      "entries": {"hint": "region-mx"}
+    }
+  ],
+  "releases": {}
+}

@@ -1,0 +1,110 @@
+id: ga_m5_measure_packs
+suite: game_assets
+milestone: M5
+persona: mina.ashton
+title: Measure GLB/SVG, multi-pack releases with overlays
+narrative: >
+  BR measures a broadleaf GLB for triangles/LOD/pivot/materials with turntable
+  preview. Mina measures an SVG for viewBox and palette slots 0–3 with raster
+  preview at game size. Jules defines packs with dependency graph, resolves
+  chapter→language→region overlays, builds an immutable release manifest, and
+  promotes via explicit Workflows action.
+implementation: >
+  Product verbs: measure_mesh, measure_svg, load_packs, list_packs,
+  resolve_pack_overlay, release_manifest, promote_release. Services:
+  MeshMeasureService, SvgMeasureService, PackService via curioshelf.di.
+validation: >
+  GLB triangles/lods/turntable; SVG slots 0–3 + raster preview; pack deps;
+  overlay order chapter→language→region; immutable manifest; badge/channel on
+  promote; no silent tip rewrite.
+footnotes:
+  - "GA-28…GA-30"
+  - "Milestone M5 — measure 3D/SVG + packs"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: m5-packs
+        path: "{workspace}/m5-packs"
+        mode: both
+        author: mina.ashton
+  - do:
+      open_project:
+        path: "{workspace}/m5-packs"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      create_entity:
+        kind: br-prop
+        entity_id: broadleaf
+        name: Broadleaf
+  - do:
+      measure_mesh:
+        path: "{workspace}/broadleaf.glb"
+        entity_id: broadleaf
+        state: mesh
+    expect:
+      - {kind: equals, key: result.measurement.triangles, value: 4200}
+      - {kind: "true", key: result.turntable_preview}
+      - {kind: includes, key: result.measurement.materials, value: bark}
+      - {kind: nonempty, key: result.measurement.lods}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Junk Burnt Wire
+  - do:
+      measure_svg:
+        path: "{workspace}/piece.svg"
+        game_size: [64, 64]
+        entity_id: junk-burnt-wire
+        state: vector
+    expect:
+      - {kind: equals, key: result.measurement.viewBox, value: [0, 0, 64, 64]}
+      - {kind: equals, key: result.measurement.slots, value: [0, 1, 2, 3]}
+      - {kind: "true", key: result.measurement.slots_0_3}
+      - {kind: nonempty, key: result.measurement.raster_preview}
+  - do:
+      load_packs:
+        packs_path: "{assets_dir}/packs.json"
+    expect:
+      - {kind: equals, key: result.count, value: 3}
+      - {kind: "true", key: result.composition_units}
+  - do:
+      list_packs: {}
+    expect:
+      - {kind: gte, key: result.count, value: 3}
+  - do:
+      resolve_pack_overlay:
+        chapter: scrapyard
+        language: es
+        region: MX
+    expect:
+      - {kind: equals, key: result.order, value: [chapter, language, region]}
+      - {kind: equals, key: result.resolved.title, value: Chatarrería}
+      - {kind: equals, key: result.resolved.hint, value: region-mx}
+  - do:
+      release_manifest:
+        tag: v1.0.0
+    expect:
+      - {kind: "true", key: result.immutable}
+      - {kind: equals, key: result.manifest.tag, value: v1.0.0}
+  - do:
+      promote_release:
+        tag: v1.0.0
+        channel: stable
+    expect:
+      - {kind: equals, key: result.badge, value: stable}
+      - {kind: "true", key: result.explicit_workflow}
+      - {kind: "false", key: result.silent_tip_rewrite}
+      - {kind: equals, key: observe.document.kind, value: release}
+      - {kind: equals, key: observe.document.badge, value: stable}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: release}
+cleanup: []

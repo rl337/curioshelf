@@ -1,0 +1,28 @@
+{
+  "status_ladder": ["placeholder", "intermediate", "rendered", "final"],
+  "templates": {
+    "avatar-recipe": {
+      "id": "avatar-recipe",
+      "label": "Avatar recipes",
+      "required_states": [
+        {"name": "recipe"},
+        {"name": "glb"},
+        {"name": "turnaround"},
+        {"name": "portrait"},
+        {"name": "map"}
+      ],
+      "metadata_keys": ["recipe", "sheet_caption"]
+    },
+    "character-lock": {
+      "id": "character-lock",
+      "label": "Character locks",
+      "required_states": [
+        {"name": "lock"},
+        {"name": "turnaround"},
+        {"name": "emotions"},
+        {"name": "portraits"},
+        {"name": "map_sprite"}
+      ]
+    }
+  }
+}

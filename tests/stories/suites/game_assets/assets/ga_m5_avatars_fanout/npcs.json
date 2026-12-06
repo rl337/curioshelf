@@ -1,0 +1,16 @@
+{
+  "npcs": [
+    {
+      "id": "mira-scrap",
+      "name": "Mira Scrap",
+      "body_plan": "humanoid",
+      "role": "vendor"
+    },
+    {
+      "id": "bolt-kid",
+      "name": "Bolt Kid",
+      "body_plan": "humanoid",
+      "role": "quest"
+    }
+  ]
+}

@@ -1,0 +1,166 @@
+id: ga_m4_verify_stale
+suite: game_assets
+milestone: M4
+persona: jules.mayhew
+title: Contracts verify, promote gate, produce graph, stale regen, pin
+narrative: >
+  BR declares contracts as data; verify fails oversized LODs with rule id
+  asset.lods and non-zero exit. Mina cannot promote to final without passing
+  verify evidence. Jules records produce depends_on automatically; changing a
+  burnt material marks only the downstream chain stale; regenerate --stale
+  rebuilds that chain; a pinned final stays until force.
+implementation: >
+  Product verbs: load_contracts, verify_contracts, promote_entity,
+  record_produce, mark_upstream_changed, list_stale, regenerate_stale,
+  pin_entity. Services: ContractService, ProduceGraphService via curioshelf.di.
+validation: >
+  Oversized LOD fails asset.lods; promote blocked then allowed after verify;
+  depends_on populated; stale lists reasons; pin visible; regen skips pin
+  unless forced.
+footnotes:
+  - "GA-23…GA-27"
+  - "Milestone M4 — verify + stale regen"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m4-verify
+        path: "{workspace}/pbd-m4-verify"
+        mode: both
+        author: jules.mayhew
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m4-verify"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      load_contracts:
+        contracts_path: "{assets_dir}/contracts.json"
+    expect:
+      - {kind: gte, key: result.count, value: 2}
+      - {kind: includes, key: result.contract_ids, value: br-broadleaf}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: burnt-material
+        name: Burnt Material
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Junk Burnt Wire
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire-still
+        name: Still
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire-strip
+        name: Strip
+  - do:
+      record_produce:
+        entity_id: junk-burnt-wire
+        state: still
+        tool: gen.comfy.submit
+        seed: 1
+        inputs:
+          - {entity_id: burnt-material, state: still}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: "false", key: result.produce.hand_edited}
+      - {kind: nonempty, key: result.depends_on}
+  - do:
+      record_produce:
+        entity_id: junk-burnt-wire-still
+        state: still
+        tool: gen.comfy.submit
+        inputs:
+          - {entity_id: junk-burnt-wire, state: still}
+  - do:
+      record_produce:
+        entity_id: junk-burnt-wire-strip
+        state: strip
+        tool: sprites.generate_sheet
+        inputs:
+          - {entity_id: junk-burnt-wire-still, state: still}
+  - do:
+      mark_upstream_changed:
+        entity_id: burnt-material
+        state: still
+    expect:
+      - {kind: gte, key: result.stale_count, value: 1}
+  - do:
+      list_stale: {}
+    expect:
+      - {kind: gte, key: result.count, value: 1}
+  - do:
+      pin_entity:
+        entity_id: junk-burnt-wire-strip
+        state: strip
+        pinned: true
+    expect:
+      - {kind: "true", key: result.pinned}
+  - do:
+      regenerate_stale:
+        force: false
+    expect:
+      - {kind: gte, key: result.count, value: 1}
+      - {kind: gte, key: result.skipped_count, value: 1}
+  - do:
+      regenerate_stale:
+        force: true
+    expect:
+      - {kind: gte, key: result.count, value: 1}
+  - do:
+      create_entity:
+        kind: br-prop
+        entity_id: fat-tree
+        name: Fat Tree
+        metadata:
+          lods: [{name: lod0, triangles: 9000}]
+  - do:
+      verify_contracts:
+        entity_id: fat-tree
+        contract_id: br-broadleaf
+    expect_error: LOD triangles
+  - do:
+      promote_entity:
+        entity_id: fat-tree
+        to_status: final
+    expect_error: promote blocked
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: ok-piece
+        name: OK Piece
+  - do:
+      measure_artifact:
+        path: "{assets_dir}/junk-burnt-wire.png"
+        entity_id: ok-piece
+        state: still
+  - do:
+      verify_contracts:
+        entity_id: ok-piece
+        contract_id: pbd-match3
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.exit_code, value: 0}
+  - do:
+      promote_entity:
+        entity_id: ok-piece
+        to_status: final
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.status, value: final}
+      - {kind: "true", key: result.evidence_on_commit}
+complete:
+  expect:
+    - {kind: equals, key: result.status, value: final}
+cleanup: []

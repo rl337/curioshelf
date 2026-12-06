@@ -16,6 +16,19 @@ from curioshelf.assets.manifest import (
     ManifestRoundTripService,
 )
 from curioshelf.assets.measure import ImageMeasureService, PillowImageMeasure
+from curioshelf.assets.mesh import DefaultMeshMeasure, MeshMeasureService
+from curioshelf.assets.svg import DefaultSvgMeasure, SvgMeasureService
+from curioshelf.avatars import AvatarService, DefaultAvatarService
+from curioshelf.gen import (
+    CandidateService,
+    ContractService,
+    DefaultCandidateService,
+    DefaultContractService,
+    DefaultGenService,
+    DefaultProduceGraphService,
+    GenService,
+    ProduceGraphService,
+)
 from curioshelf.host.jobs import DefaultJobService, JobService
 from curioshelf.host.plugins import DefaultHostPluginRegistry, HostPluginRegistry
 from curioshelf.host.tokens import DefaultTokenService, TokenService
@@ -24,10 +37,11 @@ from curioshelf.kinds.completeness import (
     DefaultCompletenessService,
 )
 from curioshelf.kinds.store import FilesystemProjectKindsStore, ProjectKindsStore
+from curioshelf.packs import DefaultPackService, PackService
 
 
 class CurioShelfConfig(Config):
-    """Default product bindings for kinds / assets / host."""
+    """Default product bindings for kinds / assets / host / gen / packs."""
 
     def configure(self) -> None:
         self.register(ProjectKindsStore, FilesystemProjectKindsStore)
@@ -38,6 +52,14 @@ class CurioShelfConfig(Config):
         self.register(HostPluginRegistry, DefaultHostPluginRegistry)
         self.register(JobService, DefaultJobService)
         self.register(TokenService, DefaultTokenService)
+        self.register(GenService, DefaultGenService)
+        self.register(CandidateService, DefaultCandidateService)
+        self.register(ContractService, DefaultContractService)
+        self.register(ProduceGraphService, DefaultProduceGraphService)
+        self.register(MeshMeasureService, DefaultMeshMeasure)
+        self.register(SvgMeasureService, DefaultSvgMeasure)
+        self.register(PackService, DefaultPackService)
+        self.register(AvatarService, DefaultAvatarService)
 
 
 class MemoryKindsConfig(CurioShelfConfig):
@@ -70,4 +92,12 @@ def inject_studio_desk(session: Any, *, config: Optional[Config] = None) -> Any:
         plugins=inj.inject(HostPluginRegistry),
         jobs=inj.inject(JobService),
         tokens=inj.inject(TokenService),
+        gen=inj.inject(GenService),
+        candidates=inj.inject(CandidateService),
+        contracts=inj.inject(ContractService),
+        produce=inj.inject(ProduceGraphService),
+        mesh=inj.inject(MeshMeasureService),
+        svg=inj.inject(SvgMeasureService),
+        packs=inj.inject(PackService),
+        avatars=inj.inject(AvatarService),
     )

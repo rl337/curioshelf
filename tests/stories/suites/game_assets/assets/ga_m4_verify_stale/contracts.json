@@ -1,0 +1,33 @@
+{
+  "contracts": {
+    "pbd-match3": {
+      "id": "pbd-match3",
+      "kinds": ["match3-piece"],
+      "rules": [
+        {
+          "id": "asset.sprite_size",
+          "type": "pixel_size",
+          "state": "still",
+          "size": [64, 64]
+        },
+        {
+          "id": "asset.alpha",
+          "type": "require_alpha",
+          "state": "still"
+        }
+      ]
+    },
+    "br-broadleaf": {
+      "id": "br-broadleaf",
+      "kinds": ["br-prop"],
+      "rules": [
+        {
+          "id": "asset.lods",
+          "type": "max_triangles",
+          "state": "mesh",
+          "max": 5000
+        }
+      ]
+    }
+  }
+}

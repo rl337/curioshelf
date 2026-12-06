@@ -1,0 +1,146 @@
+id: ga_m4_gen_loop
+suite: game_assets
+milestone: M4
+persona: quinn.avery
+title: Shared gen.*, candidates, judge/select, reject re-queue, contact sheet
+narrative: >
+  Jules loads versioned gen.comfy templates; Quinn judges/completes through
+  shared gen.* with cache and mock scores; Stephen resolves secrets from an
+  env-file only. PBD Art Lead opens a per-cell question with N candidates,
+  judges on originality-inclusive criteria, auto-selects, reviews on a contact
+  sheet, and rejects one cell which re-queues only that cell.
+implementation: >
+  Product verbs: load_gen_templates, gen_comfy_health/submit, gen_judge,
+  gen_complete, resolve_secret, open_question, judge_candidates,
+  select_candidate, reject_candidate, open_contact_sheet. Services via
+  curioshelf.di (GenService, CandidateService). Tools gen.* registered in
+  curioshelf.tools.gen.
+validation: >
+  Templates versioned; model filename on artifact; cache hit on second judge;
+  advisory role refused; secret fingerprint without raw value; question has
+  recipe/seeds/criteria; contact sheet primary UI; single-cell requeue.
+footnotes:
+  - "GA-16…GA-22, GA-UX-05"
+  - "Milestone M4 — match-3 regen loop (gen + review)"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m4
+        path: "{workspace}/pbd-m4"
+        mode: both
+        author: quinn.avery
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m4"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      load_gen_templates:
+        templates_path: "{assets_dir}/templates.json"
+    expect:
+      - {kind: equals, key: result.count, value: 1}
+      - {kind: includes, key: result.template_ids, value: match3-still}
+      - {kind: "true", key: result.versioned}
+  - do:
+      gen_comfy_health:
+        backend: mock
+    expect:
+      - {kind: "true", key: result.ready}
+  - do:
+      gen_comfy_submit:
+        template_id: match3-still
+        seed: 7
+    expect:
+      - {kind: equals, key: result.model_filename, value: pbd-match3-v2.safetensors}
+      - {kind: equals, key: result.template_version, value: "3"}
+  - do:
+      gen_complete:
+        prompt: "caption this piece"
+        role: casual
+        backend: mock
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      gen_complete:
+        prompt: "should fail"
+        role: advisory
+        backend: mock
+    expect_error: advisory
+  - do:
+      resolve_secret:
+        name: OPENAI_API_KEY
+        env_file: "{assets_dir}/secrets.env"
+    expect:
+      - {kind: "true", key: result.present}
+      - {kind: "true", key: result.value_redacted}
+      - {kind: equals, key: result.source, value: env_file}
+      - {kind: nonempty, key: result.fingerprint}
+  - do:
+      list_tools:
+        group: gen
+    expect:
+      - {kind: gte, key: result.count, value: 3}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Junk Burnt Wire
+        metadata: {recipe: junk-burnt-wire, gen_template: match3-still}
+  - do:
+      open_question:
+        entity_id: junk-burnt-wire
+        state: still
+        n: 4
+        seeds: [0, 1, 2, 3]
+    expect:
+      - {kind: equals, key: result.count, value: 4}
+      - {kind: equals, key: result.question.recipe, value: junk-burnt-wire}
+      - {kind: includes, key: result.question.criteria, value: originality}
+      - {kind: nonempty, key: result.question_id}
+  - do:
+      judge_candidates: {}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.backend, value: mock}
+      - {kind: nonempty, key: result.scores}
+  - do:
+      judge_candidates: {}
+    expect:
+      - {kind: "true", key: result.cache_hit}
+  - do:
+      select_candidate:
+        policy: auto
+        threshold: 0.5
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: "true", key: result.tip_vs_challenger}
+      - {kind: nonempty, key: result.selected_id}
+  - do:
+      open_contact_sheet: {}
+    expect:
+      - {kind: equals, key: result.contact_sheet.primary_ui, value: contact_sheet}
+      - {kind: "false", key: result.contact_sheet.json_score_table_only}
+      - {kind: includes, key: result.contact_sheet.keys, value: approve}
+      - {kind: "true", key: result.contact_sheet.comment_required_on_reject}
+      - {kind: "true", key: result.contact_sheet.status_ladder_orthogonal}
+      - {kind: equals, key: observe.document.kind, value: contact_sheet}
+  - do:
+      reject_candidate:
+        candidate_id: junk-burnt-wire-still-3
+        actor: pbd.artlead
+        reason: silhouette too close to sibling
+    expect:
+      - {kind: "true", key: result.single_cell}
+      - {kind: "true", key: result.sibling_batch_intact}
+      - {kind: equals, key: result.requeue_job.scope, value: single_cell}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: contact_sheet}
+    - {kind: nonempty, key: observe.last_question_id}
+cleanup: []

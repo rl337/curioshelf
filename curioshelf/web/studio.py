@@ -17,11 +17,21 @@ from typing import Any, Callable
 from curioshelf.assets.cas import ContentAddressedStore, FilesystemCas
 from curioshelf.assets.manifest import ManifestRoundTripService
 from curioshelf.assets.measure import ImageMeasureService
+from curioshelf.assets.mesh import MeshMeasureService
+from curioshelf.assets.svg import SvgMeasureService
+from curioshelf.avatars import AvatarService
+from curioshelf.gen import (
+    CandidateService,
+    ContractService,
+    GenService,
+    ProduceGraphService,
+)
 from curioshelf.host.jobs import JobService
 from curioshelf.host.plugins import HostPluginRegistry
 from curioshelf.host.tokens import TokenService
 from curioshelf.kinds.completeness import CompletenessService
 from curioshelf.kinds.store import ProjectKindsStore
+from curioshelf.packs import PackService
 from curioshelf.project_kinds import ProjectKinds, load_kinds_file
 from curioshelf.web import graph
 
@@ -92,6 +102,8 @@ class StudioState:
     auth_principal: str | None = None
     auth_scopes: list[str] = field(default_factory=list)
     last_job_id: str | None = None
+    last_question_id: str | None = None
+    contact_sheet: dict[str, Any] | None = None
     last_error: str | None = None
     log: list[str] = field(default_factory=list)
 
@@ -115,6 +127,14 @@ class StudioDesk:
         plugins: HostPluginRegistry,
         jobs: JobService,
         tokens: TokenService,
+        gen: GenService,
+        candidates: CandidateService,
+        contracts: ContractService,
+        produce: ProduceGraphService,
+        mesh: MeshMeasureService,
+        svg: SvgMeasureService,
+        packs: PackService,
+        avatars: AvatarService,
     ) -> None:
         from curioshelf.web.session import WebSession as _WebSession
 
@@ -129,6 +149,14 @@ class StudioDesk:
         self.plugins = plugins
         self.jobs = jobs
         self.tokens = tokens
+        self.gen = gen
+        self.candidates = candidates
+        self.contracts = contracts
+        self.produce = produce
+        self.mesh = mesh
+        self.svg = svg
+        self.packs = packs
+        self.avatars = avatars
         self.state = StudioState()
 
     # --- dispatch -------------------------------------------------------------
@@ -207,6 +235,40 @@ class StudioDesk:
             "issue_token": self.issue_token,
             "authenticate": self.authenticate,
             "open_job_run": self.open_job_run,
+            # Product verbs (GA M4): gen / candidates / contracts / stale.
+            "load_gen_templates": self.load_gen_templates,
+            "gen_comfy_health": self.gen_comfy_health,
+            "gen_comfy_submit": self.gen_comfy_submit,
+            "gen_judge": self.gen_judge,
+            "gen_complete": self.gen_complete,
+            "resolve_secret": self.resolve_secret,
+            "open_question": self.open_question,
+            "judge_candidates": self.judge_candidates,
+            "select_candidate": self.select_candidate,
+            "reject_candidate": self.reject_candidate,
+            "open_contact_sheet": self.open_contact_sheet,
+            "load_contracts": self.load_contracts,
+            "verify_contracts": self.verify_contracts,
+            "promote_entity": self.promote_entity,
+            "record_produce": self.record_produce,
+            "mark_upstream_changed": self.mark_upstream_changed,
+            "list_stale": self.list_stale,
+            "regenerate_stale": self.regenerate_stale,
+            "pin_entity": self.pin_entity,
+            # Product verbs (GA M5): mesh/svg measure, packs, avatars, fan-out.
+            "measure_mesh": self.measure_mesh,
+            "measure_svg": self.measure_svg,
+            "load_packs": self.load_packs,
+            "list_packs": self.list_packs,
+            "resolve_pack_overlay": self.resolve_pack_overlay,
+            "release_manifest": self.release_manifest,
+            "promote_release": self.promote_release,
+            "import_roster": self.import_roster,
+            "freeze_recipe": self.freeze_recipe,
+            "audit_recipe": self.audit_recipe,
+            "export_roster": self.export_roster,
+            "fan_out_lock": self.fan_out_lock,
+            "mark_lock_changed": self.mark_lock_changed,
         }
 
     def structure_catalog(self) -> list[dict[str, Any]]:
@@ -275,6 +337,8 @@ class StudioDesk:
             "auth_principal": st.auth_principal,
             "auth_scopes": list(st.auth_scopes),
             "last_job_id": st.last_job_id,
+            "last_question_id": st.last_question_id,
+            "contact_sheet": st.contact_sheet,
             "tool_names": self._tool_names(),
             "last_error": st.last_error,
             "log": list(st.log),
@@ -1066,6 +1130,479 @@ class StudioDesk:
         self.reload_runs()
         return {"ok": True, "run": self.state.document, "job": row}
 
+    # --- M4: gen / candidates / contracts / produce --------------------------
+
+    def load_gen_templates(self, *, templates_path: str | Path) -> dict[str, Any]:
+        """Product: versioned Comfy graph templates as CMS data (GA-16)."""
+        out = self.gen.load_templates(Path(templates_path))
+        # Keep tool-registry gen service in sync for run_tool paths.
+        try:
+            from curioshelf.tools.gen import get_tool_gen
+
+            get_tool_gen().templates = dict(getattr(self.gen, "templates", {}) or {})
+        except Exception:
+            pass
+        return out
+
+    def gen_comfy_health(self, *, backend: str = "mock") -> dict[str, Any]:
+        return self.gen.comfy_health(backend=backend)
+
+    def gen_comfy_submit(
+        self,
+        *,
+        template_id: str,
+        seed: int = 0,
+        backend: str = "mock",
+        entity_id: str | None = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"seed": seed}
+        if entity_id:
+            params["entity_id"] = entity_id
+        if model:
+            params["model"] = model
+        return self.gen.comfy_submit(
+            template_id=template_id, params=params, backend=backend
+        )
+
+    def gen_judge(
+        self,
+        *,
+        candidates: list[dict[str, Any]] | None = None,
+        criteria: list[str] | None = None,
+        backend: str = "mock",
+        budget: int | None = None,
+    ) -> dict[str, Any]:
+        return self.gen.judge(
+            candidates=list(candidates or []),
+            criteria=criteria,
+            backend=backend,
+            budget=budget,
+        )
+
+    def gen_complete(
+        self,
+        *,
+        prompt: str,
+        backend: str = "mock",
+        role: str = "casual",
+        budget: int | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        out = self.gen.complete(
+            prompt=prompt, backend=backend, role=role, budget=budget, schema=schema
+        )
+        if out.get("error"):
+            out["error"] = self.gen.redact(str(out["error"]))
+        return out
+
+    def resolve_secret(
+        self,
+        *,
+        name: str,
+        env_file: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Product: secrets only from env-file / env (GA-18)."""
+        return self.gen.resolve_secret(name=name, env_file=env_file)
+
+    def open_question(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        n: int = 4,
+        recipe: str | None = None,
+        template_id: str | None = None,
+        seeds: list[int] | None = None,
+        criteria: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Product: per-cell generation question with N candidates (GA-19)."""
+        out = self.candidates.open_question(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            state=state,
+            n=n,
+            recipe=recipe,
+            template_id=template_id,
+            seeds=seeds,
+            criteria=criteria,
+            gen=self.gen,
+        )
+        if out.get("ok"):
+            self.state.last_question_id = out.get("question_id")
+            self._persist_kinds()
+        return out
+
+    def judge_candidates(
+        self,
+        *,
+        question_id: str | None = None,
+        backend: str = "mock",
+    ) -> dict[str, Any]:
+        """Product: judge on template criteria including originality (GA-20)."""
+        question_id = question_id or self.state.last_question_id
+        if not question_id:
+            return {"ok": False, "error": "question_id required"}
+        return self.candidates.judge_question(
+            self.state.project_kinds,
+            question_id=question_id,
+            gen=self.gen,
+            backend=backend,
+        )
+
+    def select_candidate(
+        self,
+        *,
+        question_id: str | None = None,
+        candidate_id: str | None = None,
+        policy: str = "auto",
+        threshold: float = 0.75,
+        actor: str | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: auto or human select (GA-21)."""
+        question_id = question_id or self.state.last_question_id
+        if not question_id:
+            return {"ok": False, "error": "question_id required"}
+        out = self.candidates.select_candidate(
+            self.state.project_kinds,
+            question_id=question_id,
+            candidate_id=candidate_id,
+            policy=policy,
+            threshold=threshold,
+            actor=actor,
+            reason=reason,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def reject_candidate(
+        self,
+        *,
+        question_id: str | None = None,
+        candidate_id: str,
+        actor: str,
+        reason: str,
+        requeue: bool = True,
+    ) -> dict[str, Any]:
+        """Product: reject one cell → re-queue only that cell (GA-22)."""
+        question_id = question_id or self.state.last_question_id
+        if not question_id:
+            return {"ok": False, "error": "question_id required"}
+        return self.candidates.reject_candidate(
+            self.state.project_kinds,
+            question_id=question_id,
+            candidate_id=candidate_id,
+            actor=actor,
+            reason=reason,
+            requeue=requeue,
+        )
+
+    def open_contact_sheet(
+        self,
+        *,
+        question_id: str | None = None,
+        principal: str | None = None,
+        can_promote: bool | None = None,
+    ) -> dict[str, Any]:
+        """Product: candidate contact sheet + keyboard review (GA-UX-05)."""
+        question_id = question_id or self.state.last_question_id
+        if not question_id:
+            return {"ok": False, "error": "question_id required"}
+        principal = principal or self.state.auth_principal
+        if can_promote is None:
+            can_promote = (
+                "project" in (self.state.auth_scopes or []) or principal is not None
+            )
+            if principal == "unauthorized":
+                can_promote = False
+        out = self.candidates.contact_sheet(
+            self.state.project_kinds,
+            question_id=question_id,
+            principal=principal,
+            can_promote=bool(can_promote),
+        )
+        if out.get("ok"):
+            sheet = out.get("contact_sheet") or out.get("sheet")
+            self.state.contact_sheet = sheet
+            self.state.tool = "media"
+            self.state.active_tab = "contact_sheet"
+            self.state.document_open = True
+            self.state.document = {
+                "id": question_id,
+                "name": (sheet or {}).get("entity_id"),
+                "kind": "contact_sheet",
+                "contact_sheet": sheet,
+                "primary_ui": "contact_sheet",
+            }
+        return out
+
+    def load_contracts(self, *, contracts_path: str | Path) -> dict[str, Any]:
+        """Product: declare contracts as data (GA-23)."""
+        return self.contracts.load(Path(contracts_path))
+
+    def verify_contracts(
+        self,
+        *,
+        entity_id: str | None = None,
+        contract_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: verify with stable rule ids (GA-23)."""
+        out = self.contracts.verify(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            contract_id=contract_id,
+        )
+        if entity_id:
+            self._persist_kinds()
+        return out
+
+    def promote_entity(
+        self,
+        *,
+        entity_id: str,
+        to_status: str,
+        require_verify: bool = True,
+    ) -> dict[str, Any]:
+        """Product: promote gate requires verify evidence (GA-24)."""
+        out = self.contracts.promote(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            to_status=to_status,
+            require_verify=require_verify,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def record_produce(
+        self,
+        *,
+        entity_id: str,
+        state: str,
+        recipe: str | None = None,
+        seed: int | None = None,
+        tool: str | None = None,
+        version: str | None = None,
+        inputs: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Product: produce records depends_on automatically (GA-25)."""
+        out = self.produce.record_produce(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            state=state,
+            recipe=recipe,
+            seed=seed,
+            tool=tool,
+            version=version,
+            inputs=inputs,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def mark_upstream_changed(
+        self,
+        *,
+        entity_id: str,
+        state: str | None = None,
+    ) -> dict[str, Any]:
+        out = self.produce.mark_upstream_changed(
+            self.state.project_kinds, entity_id=entity_id, state=state
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def list_stale(self) -> dict[str, Any]:
+        return self.produce.list_stale(self.state.project_kinds)
+
+    def regenerate_stale(
+        self,
+        *,
+        kind: str | None = None,
+        budget: int | None = None,
+        force: bool = False,
+        keep_seed: bool = False,
+    ) -> dict[str, Any]:
+        """Product: regenerate --stale rebuilds affected chain (GA-26/27)."""
+        out = self.produce.regenerate_stale(
+            self.state.project_kinds,
+            kind=kind,
+            budget=budget,
+            force=force,
+            keep_seed=keep_seed,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def pin_entity(
+        self,
+        *,
+        entity_id: str,
+        state: str | None = None,
+        pinned: bool = True,
+    ) -> dict[str, Any]:
+        """Product: pin hand-approved finals (GA-27)."""
+        out = self.produce.pin(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            state=state,
+            pinned=pinned,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    # --- M5: mesh/svg / packs / avatars --------------------------------------
+
+    def measure_mesh(
+        self,
+        *,
+        path: str | Path,
+        entity_id: str | None = None,
+        state: str = "mesh",
+    ) -> dict[str, Any]:
+        """Product: measure OBJ/GLB LODs, pivot, materials (GA-28)."""
+        record = self.mesh.measure(Path(path))
+        if entity_id and entity_id in self.state.project_kinds.entities:
+            ent = self.state.project_kinds.entities[entity_id]
+            slot = dict(ent.states.get(state) or {})
+            slot["measurement"] = record
+            slot["triangles"] = record.get("triangles")
+            slot["lods"] = record.get("lods")
+            ent.states[state] = slot
+            ent.metadata["lods"] = record.get("lods")
+            self._persist_kinds()
+        return {
+            "ok": True,
+            "measurement": record,
+            "turntable_preview": bool(record.get("turntable_preview")),
+            "entity_id": entity_id,
+        }
+
+    def measure_svg(
+        self,
+        *,
+        path: str | Path,
+        game_size: list[int] | None = None,
+        entity_id: str | None = None,
+        state: str = "vector",
+    ) -> dict[str, Any]:
+        """Product: measure SVG palette slots + raster preview (GA-29)."""
+        record = self.svg.measure(Path(path), game_size=game_size)
+        if entity_id and entity_id in self.state.project_kinds.entities:
+            ent = self.state.project_kinds.entities[entity_id]
+            slot = dict(ent.states.get(state) or {})
+            slot["measurement"] = record
+            ent.states[state] = slot
+            self._persist_kinds()
+        return {"ok": True, "measurement": record, "entity_id": entity_id}
+
+    def load_packs(self, *, packs_path: str | Path) -> dict[str, Any]:
+        return self.packs.load(Path(packs_path))
+
+    def list_packs(self) -> dict[str, Any]:
+        return self.packs.list_packs()
+
+    def resolve_pack_overlay(
+        self,
+        *,
+        chapter: str | None = None,
+        language: str | None = None,
+        region: str | None = None,
+    ) -> dict[str, Any]:
+        return self.packs.resolve_overlay(
+            chapter=chapter, language=language, region=region
+        )
+
+    def release_manifest(self, *, tag: str) -> dict[str, Any]:
+        return self.packs.release_manifest(tag=tag)
+
+    def promote_release(self, *, tag: str, channel: str = "stable") -> dict[str, Any]:
+        """Product: explicit Workflows promote for packs (GA-30)."""
+        out = self.packs.promote_release(tag=tag, channel=channel)
+        if out.get("ok"):
+            self.state.tool = "runs"
+            self.state.document_open = True
+            self.state.document = {
+                "id": tag,
+                "name": tag,
+                "kind": "release",
+                "badge": out.get("badge") or channel,
+                "channel": channel,
+                "composition_unit": True,
+            }
+        return out
+
+    def import_roster(self, *, roster_path: str | Path) -> dict[str, Any]:
+        out = self.avatars.import_roster(
+            self.state.project_kinds, roster_path=Path(roster_path)
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def freeze_recipe(
+        self,
+        *,
+        entity_id: str,
+        seed: int | None = None,
+        builder_version: str = "1",
+    ) -> dict[str, Any]:
+        out = self.avatars.freeze_recipe(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            seed=seed,
+            builder_version=builder_version,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def audit_recipe(self, *, entity_id: str) -> dict[str, Any]:
+        out = self.avatars.audit_recipe(self.state.project_kinds, entity_id=entity_id)
+        if entity_id in self.state.project_kinds.entities:
+            self._persist_kinds()
+        return out
+
+    def export_roster(self, *, dest_path: str | Path) -> dict[str, Any]:
+        return self.avatars.export_roster(
+            self.state.project_kinds, dest_path=Path(dest_path)
+        )
+
+    def fan_out_lock(
+        self,
+        *,
+        entity_id: str,
+        template_id: str = "character-lock",
+        waves: list[str] | None = None,
+    ) -> dict[str, Any]:
+        out = self.avatars.fan_out_lock(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            template_id=template_id,
+            waves=waves,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def mark_lock_changed(self, *, entity_id: str) -> dict[str, Any]:
+        out = self.avatars.mark_lock_changed(
+            self.state.project_kinds, entity_id=entity_id
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def _persist_kinds(self) -> None:
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is not None:
+            self.kinds_store.save(Path(root), self.state.project_kinds)
+
     # --- internals ------------------------------------------------------------
 
     def _completeness_facets(self) -> dict[str, Any]:
@@ -1163,6 +1700,11 @@ class StudioDesk:
             "metadata": dict(doc.get("metadata") or {}),
             "tabs": list(doc.get("tabs") or []),
             "preview": preview,
+            "contact_sheet": doc.get("contact_sheet"),
+            "primary_ui": doc.get("primary_ui"),
+            "badge": doc.get("badge"),
+            "channel": doc.get("channel"),
+            "composition_unit": doc.get("composition_unit"),
             "tool": doc.get("tool"),
             "created_at": doc.get("created_at"),
             "artifact_ids": list(doc.get("artifact_ids") or []),

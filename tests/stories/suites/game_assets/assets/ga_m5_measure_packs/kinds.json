@@ -1,0 +1,20 @@
+{
+  "status_ladder": ["placeholder", "intermediate", "rendered", "final"],
+  "templates": {
+    "match3-piece": {
+      "id": "match3-piece",
+      "label": "Match-3 pieces",
+      "required_states": [
+        {"name": "still", "media": {"type": "png", "width": 64, "height": 64}},
+        {"name": "vector", "media": {"type": "svg"}}
+      ]
+    },
+    "br-prop": {
+      "id": "br-prop",
+      "label": "Boulder Roll props",
+      "required_states": [
+        {"name": "mesh", "media": {"type": "glb"}}
+      ]
+    }
+  }
+}
