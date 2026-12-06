@@ -35,7 +35,10 @@ def sprites_list_plugins() -> Result:
             }
         ]
     }
-    return Result(data=data, out=[f"{plugin.name}: {len(plugin.get_animation_types())} animations"])
+    return Result(
+        data=data,
+        out=[f"{plugin.name}: {len(plugin.get_animation_types())} animations"],
+    )
 
 
 @tool(
@@ -139,5 +142,7 @@ def sprites_generate_sheet(
         "exists": svg.is_file() and meta.is_file(),
     }
     if not data["exists"]:
-        return Result(code=1, data=data, err=["sprite sheet files missing after generate"])
+        return Result(
+            code=1, data=data, err=["sprite sheet files missing after generate"]
+        )
     return Result(data=data, out=[f"sprite sheet at {svg}"])

@@ -22,7 +22,9 @@ TOOLS: dict[str, Tool] = {}
 
 class ToolFailed(AssertionError):
     def __init__(self, name: str, result: Result) -> None:
-        super().__init__(f"tool {name} exited {result.code}: {result.stderr.strip() or result.data}")
+        super().__init__(
+            f"tool {name} exited {result.code}: {result.stderr.strip() or result.data}"
+        )
         self.result = result
 
 
@@ -67,13 +69,15 @@ def execute(name: str, params: dict[str, Any] | None = None) -> Result:
     """Run a registered tool; returns Result (never raises for tool business failures)."""
     t = TOOLS.get(name)
     if t is None:
-        return Result(code=EXIT_USAGE, data={"kind": "usage"}, err=[f"unknown tool {name!r}"])
+        return Result(
+            code=EXIT_USAGE, data={"kind": "usage"}, err=[f"unknown tool {name!r}"]
+        )
     try:
         bound = _bind(t, params or {})
         return t.fn(**bound)
     except UsageError as exc:
         return Result(code=EXIT_USAGE, data={"kind": "usage"}, err=[str(exc)])
-    except Exception as exc:  # noqa: BLE001 — surface as tool failure
+    except Exception as exc:
         return Result(code=EXIT_ERROR, data={"kind": "error"}, err=[str(exc)])
 
 
@@ -81,7 +85,9 @@ def _bind(t: Tool, params: dict[str, Any]) -> dict[str, Any]:
     known = {a.name: a for a in t.args}
     unknown = sorted(set(params) - set(known))
     if unknown:
-        raise UsageError(f"{t.name}: unknown argument(s) {unknown}; takes {sorted(known)}")
+        raise UsageError(
+            f"{t.name}: unknown argument(s) {unknown}; takes {sorted(known)}"
+        )
     out: dict[str, Any] = {}
     for a in t.args:
         if a.name not in params or params[a.name] is None:
@@ -90,9 +96,7 @@ def _bind(t: Tool, params: dict[str, Any]) -> dict[str, Any]:
             out[a.name] = False if a.switch else ([] if a.many else a.default)
             continue
         v = params[a.name]
-        if a.switch:
-            out[a.name] = bool(v)
-        elif a.type is bool and not a.switch:
+        if a.switch or (a.type is bool and not a.switch):
             out[a.name] = bool(v)
         elif a.type is int and not isinstance(v, bool):
             out[a.name] = int(v)

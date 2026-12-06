@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,8 +33,8 @@ class _Registered:
 class DefaultHostPluginRegistry:
     """Discover and register host tools from ``curioshelf.json`` plugins block.
 
-    FOLK in-tree tools (``folk.*``) are exposed as the ``folk`` namespace without
-    hard-coding a FOLK-only repo-root search as the only path.
+    Host packages (FOLK, PBD, …) register via ``plugins.imports`` — CurioShelf
+    never hard-imports them. Already-registered tool names are catalogued only.
     """
 
     registered: dict[str, _Registered] = field(default_factory=dict)
@@ -46,23 +47,19 @@ class DefaultHostPluginRegistry:
         project_root = Path(project_root)
         cfg = _load_plugins_config(project_root)
         declared = list(cfg.get("tools") or [])
-        folk = [
-            {"name": n, "namespace": "folk", "source": "builtin"}
-            for n in sorted(TOOLS)
-            if n.startswith("folk.")
-        ]
+        imports = list(cfg.get("imports") or [])
         return {
             "ok": True,
             "project_root": str(project_root),
             "declared": declared,
-            "folk_builtin": folk,
+            "imports": imports,
             "namespaces": sorted(
                 {
                     *(
                         str(t.get("namespace") or _ns(t.get("name", "")))
                         for t in declared
                     ),
-                    *(["folk"] if folk else []),
+                    *(_ns(i) for i in imports if "." in i),
                 }
             ),
         }
@@ -71,6 +68,15 @@ class DefaultHostPluginRegistry:
         project_root = Path(project_root)
         cfg = _load_plugins_config(project_root)
         added: list[str] = []
+        import_errors: list[str] = []
+
+        for mod_name in cfg.get("imports") or []:
+            try:
+                importlib.import_module(str(mod_name))
+            except Exception as exc:
+                import_errors.append(f"{mod_name}: {exc}")
+                continue
+
         for spec in cfg.get("tools") or []:
             name = str(spec["name"])
             namespace = str(spec.get("namespace") or _ns(name))
@@ -78,11 +84,10 @@ class DefaultHostPluginRegistry:
             dry_run = bool(spec.get("dry_run", True))
             help_text = str(spec.get("help") or f"Host tool {name}")
             if name in TOOLS and name not in self._ephemeral:
-                # Already a real in-tree tool — just track as discovered.
                 self.registered[name] = _Registered(
                     name=name,
                     namespace=namespace,
-                    source="project+builtin",
+                    source="project+module",
                     dry_run=dry_run,
                     backends=backends,
                 )
@@ -94,7 +99,6 @@ class DefaultHostPluginRegistry:
                 fn=fn,
                 help=help_text,
                 args=(
-                    # No fixed choices — workers advertise backends (GA-15).
                     Arg("backend", default="mock"),
                     Arg("dry_run", default=False, switch=True),
                     Arg("message", default=""),
@@ -111,21 +115,27 @@ class DefaultHostPluginRegistry:
                 backends=backends,
             )
             added.append(name)
-        # Always surface folk.* as folk namespace plugins (GA-10).
+
+        # Catalogue any tools that appeared via imports (e.g. folk.*).
         for name in sorted(TOOLS):
-            if name.startswith("folk.") and name not in self.registered:
+            if name in self.registered:
+                continue
+            ns = _ns(name)
+            if ns in {"folk", "pbd", "boulderroll", "gen"} or name in added:
                 self.registered[name] = _Registered(
                     name=name,
-                    namespace="folk",
-                    source="builtin",
+                    namespace=ns,
+                    source="import",
                     dry_run=True,
                     backends=("mock", "live"),
                 )
                 added.append(name)
+
         return {
             "ok": True,
             "registered": sorted(set(added)),
             "namespaces": self.list_namespaces(),
+            "import_errors": import_errors,
             "tools": list_tools(),
             "count": len(self.registered),
         }
@@ -150,8 +160,6 @@ def _make_host_tool(*, name: str, backends: tuple[str, ...], dry_run: bool):
         message: str = "",
         entity_id: str = "",
     ) -> Result:
-        # Backends list is advisory for discovery; workers may pull any advertised
-        # backend and resolve secrets locally (GA-15).
         if dry_run:
             return Result(
                 code=EXIT_OK,
@@ -165,7 +173,6 @@ def _make_host_tool(*, name: str, backends: tuple[str, ...], dry_run: bool):
                 },
                 out=[f"dry_run {name}"],
             )
-        # Mock/live host tools for stories: deterministic echo.
         return Result(
             code=EXIT_OK,
             data={
