@@ -995,13 +995,14 @@ def test_stu_24_folk_openai_judge_hooks(h: StudioHarness, folk_mock_runtime, tmp
     assert completed["ok"] is True
     assert "mock-completer" in completed["text"]
 
-    # Pipeline entrypoints share the same tools (asset_ops; project shim needs tools/ on path)
+    # Pipeline entrypoints share the same tools (host monorepo only — skip on standalone CI).
     import sys
 
     for p in (REPO / "src", REPO / "tools"):
         s = str(p)
         if s not in sys.path:
             sys.path.insert(0, s)
+    pytest.importorskip("folk.asset_ops", reason="FOLK host package not installed")
     from folk.asset_ops import complete_text, judge_text
     from folk.project import _openai_vlm_judge
 
