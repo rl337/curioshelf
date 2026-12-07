@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -40,7 +42,12 @@ class FilesystemCas:
         path = self._path(digest)
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file():
-            path.write_bytes(data)
+            # write beside the target, then rename: a reader (or a crash) never sees half a blob
+            tmp = path.with_name(
+                f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
         if meta:
             meta_path = path.with_suffix(path.suffix + ".meta.json")
             existing = {}

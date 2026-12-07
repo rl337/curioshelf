@@ -13,7 +13,7 @@ import copy
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from curioshelf.assets.cas import FilesystemCas
 from curioshelf.importfmt.records import (
@@ -78,11 +78,21 @@ def import_stream(
     dry_run: bool = False,
     continue_on_error: bool = False,
     verify: bool = False,
+    allow_files: bool = True,
+    kinds: ProjectKinds | None = None,
+    save: Callable[[ProjectKinds], None] | None = None,
 ) -> Report:
     """Import ``source`` (YAML text or file object) into the project at ``project_root``.
 
     ``base_dir`` is where ``file:`` paths resolve (default: the project root).
     ``verify`` re-hashes every blob that a ``digest:`` points at (slow, off by default).
+    ``allow_files=False`` rejects ``file:`` references; a server must set it, otherwise
+    a caller could make it ingest any file the server can read.
+
+    A running server holds the project's kinds in memory.  Pass that object as ``kinds``
+    (it is copied, never mutated) and a ``save`` callback that adopts and persists the
+    result, so the import is not later overwritten by the server's own state.  Without
+    them the project is read from, and written back to, ``project_root``.
     """
     project_root = Path(project_root)
     stream = parse_stream(source)
@@ -93,7 +103,9 @@ def import_stream(
         report.ok = False
         return report
 
-    kinds = copy.deepcopy(read_project_kinds(project_root))
+    kinds = copy.deepcopy(
+        kinds if kinds is not None else read_project_kinds(project_root)
+    )
     ladder = stream.header.get("status_ladder")
     if ladder:
         kinds.status_ladder = tuple(ladder)
@@ -105,6 +117,7 @@ def import_stream(
         report,
         verify,
         dry_run,
+        allow_files,
     )
 
     phases = [("delete", t) for t in ("cell", "entity", "kind")] + [
@@ -117,7 +130,7 @@ def import_stream(
 
     report.ok = not report.errors
     if (report.ok or continue_on_error) and not dry_run:
-        write_project_kinds(project_root, kinds)
+        (save or (lambda k: write_project_kinds(project_root, k)))(kinds)
         report.committed = True
     return report
 
@@ -131,9 +144,15 @@ class _Applier:
         report: Report,
         verify: bool,
         dry: bool,
+        allow_files: bool,
     ):
         self.kinds, self.cas, self.base = kinds, cas, base
-        self.report, self.verify, self.dry = report, verify, dry
+        self.report, self.verify, self.dry, self.allow_files = (
+            report,
+            verify,
+            dry,
+            allow_files,
+        )
 
     def fail(self, rec: Record, msg: str) -> None:
         self.report.errors.append(Problem(rec.index, rec.key, msg))
@@ -237,6 +256,11 @@ class _Applier:
         d = rec.data
         claimed = normalise_digest(d["sha256"]) if "sha256" in d else None
         if "file" in d:
+            if not self.allow_files:
+                return self.fail(
+                    rec,
+                    "file: references are not accepted here; upload the blob and use digest:",
+                )
             path = (self.base / d["file"]).resolve()
             if not path.is_file():
                 return self.fail(rec, f"file not found: {path}")

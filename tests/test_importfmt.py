@@ -240,3 +240,45 @@ def test_cli_check_import_export(proj, tmp_path, capsys):
     assert "record: cell" in capsys.readouterr().out
     f.write_text(HEADER + KIND + ENTITY + cell("still", f"digest: {DIG_B}"))
     assert cli(["check", str(f), "--project", str(proj)]) == 1
+
+
+def test_file_references_can_be_refused_for_network_callers(proj, tmp_path):
+    (tmp_path / "secret.png").write_bytes(PNG_A)
+    text = HEADER + KIND + ENTITY + cell("still", "file: secret.png")
+    r = import_stream(text, project_root=proj, base_dir=tmp_path, allow_files=False)
+    assert not r.ok and "not accepted here" in str(r.errors[0])
+    assert not (proj / "media").exists()  # nothing was read or ingested
+    assert import_stream(
+        text, project_root=proj, base_dir=tmp_path
+    ).ok  # local use is unchanged
+
+
+def test_import_into_a_servers_in_memory_kinds_leaves_the_files_to_the_callers_save(
+    proj,
+):
+    from curioshelf.project_kinds import ProjectKinds
+
+    put_blob(proj, PNG_A)
+    live = ProjectKinds()
+    adopted = []
+    text = HEADER + KIND + ENTITY + cell("still", f"digest: {DIG_A}")
+    r = import_stream(text, project_root=proj, kinds=live, save=adopted.append)
+    assert r.ok and r.committed
+    assert live.entities == {}  # the caller's object is copied, never mutated
+    assert not (proj / "curioshelf.json").exists()  # the default writer was not used
+    assert adopted[0].entities["plate"].states["still"]["sha256"] == DIG_A
+    # starting from the adopted state, the same stream is a no-op
+    again = import_stream(
+        text, project_root=proj, kinds=adopted[0], save=adopted.append
+    )
+    assert again.counts["entity"]["unchanged"] == 1
+
+
+def test_cas_writes_leave_no_temp_files(proj):
+    from curioshelf.assets.cas import FilesystemCas
+
+    cas = FilesystemCas(proj / "media" / "cas")
+    d = cas.put(PNG_A)
+    cas.put(PNG_A)
+    assert d == DIG_A and cas.get(d) == PNG_A
+    assert not list((proj / "media").rglob("*.tmp"))
