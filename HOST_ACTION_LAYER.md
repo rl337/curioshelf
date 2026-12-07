@@ -1,16 +1,33 @@
 # Host action layer
 
-CurioShelf’s product surface is **StudioDesk verbs** — the same actions the web UI
-posts to `/api/v1/studio/do`. Host projects (Pale Blue Dot, Boulder Roll, FOLK, CI)
-should call that layer directly: **Python code** or **YAML scripts**. Do not fork a
-parallel HTTP client or re-implement CAS/commit in the game repo.
+CurioShelf’s product surface is **StudioDesk verbs** (`curioshelf.studio`) — the
+same actions the web UI posts to `/api/v1/studio/do`. Host projects (Pale Blue
+Dot, Boulder Roll, FOLK, CI) should call that layer directly: **Python code** or
+**YAML scripts**. Do not fork a parallel HTTP client or re-implement CAS/commit
+in the game repo.
+
+## Dependency direction
+
+```text
+host.jobs / tokens / plugins / assets / gen / scene3d   (leaf services)
+        ↑
+curioshelf.studio.StudioDesk                            (action layer)
+        ↑
+curioshelf.di.inject_studio_desk                        (composition root)
+        ↑
+session / host.client / host.script / web.routes        (adapters)
+```
+
+Adapters never construct `StudioDesk(...)` ad-hoc. YAML scripting drives the
+**injected** `session.desk`, not the story harness. Leaf host services
+(`JobService`, …) import without pulling FastAPI or the desk.
 
 ## Surfaces (same verbs)
 
 | Surface | Entry | Typical use |
 |---------|-------|-------------|
 | Web / agents | `POST /api/v1/studio/do` `{verb, params}` | Studio UI, remote agents |
-| In-process desk | `StudioDesk.do(verb, **params)` | Library embedding |
+| In-process desk | `curioshelf.studio.StudioDesk.do` | Library embedding |
 | Headless Python | `HeadlessClient` / `PaleBlueDotClient` | PBD/BR/FOLK tools |
 | YAML script | `run_yaml` / `python -m curioshelf.host.script` | Pipelines, CI, authoring |
 | Acceptance stories | `tests/stories/suites/**/stages/*.yaml` | Product proof (MechaHarness shape) |

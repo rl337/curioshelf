@@ -303,10 +303,11 @@ started in `curioshelf/web/`.
 
 **Acceptance stories:** `STU-01`…`STU-21` in
 [`production/foundations/user-stories.md`](../production/foundations/user-stories.md).
-**Action layer:** `curioshelf.web.studio.StudioDesk` / `StudioHarness` (and
-`POST /api/v1/studio/do`) plus `CmsHarness` for CMS ops and
-`curioshelf.tools` for product tools (`sprites.*`, `folk.*` asset one-offs) —
-FOLK pipelines call `folk.asset_ops` / `curioshelf.tools.execute`. Coverage:
+**Action layer:** `curioshelf.studio.StudioDesk` / `StudioHarness` (DI via
+`curioshelf.di.inject_studio_desk`; HTTP `POST /api/v1/studio/do`; host adapters
+`curioshelf.host`) plus `CmsHarness` for CMS ops and `curioshelf.tools` for
+product tools (`sprites.*`, `folk.*` asset one-offs) — FOLK pipelines call
+`folk.asset_ops` / `curioshelf.tools.execute`. Coverage:
 `pytest tests/test_studio_acceptance.py --cov=curioshelf`.
 
 ### Phase B — peer production facets

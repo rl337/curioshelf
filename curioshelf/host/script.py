@@ -1,9 +1,10 @@
 """YAML / step scripting over StudioDesk product verbs.
 
 Host projects (Pale Blue Dot, Boulder Roll, FOLK, …) drive CurioShelf the same
-way acceptance stories do:
+way acceptance stories do — through the **injected** ``StudioDesk`` on a
+session, not by importing the web harness:
 
-* **Code** — ``HeadlessClient`` / ``PaleBlueDotClient`` / ``StudioDesk.do``
+* **Code** — ``HeadlessClient`` / ``PaleBlueDotClient`` / ``desk.do``
 * **YAML** — ``run_yaml`` / ``python -m curioshelf.host.script path.yaml``
 
 Supported YAML shapes:
@@ -32,7 +33,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import yaml
 
@@ -41,11 +42,19 @@ from curioshelf.host.client import HeadlessClient
 _PLACEHOLDER = re.compile(r"\{(workspace|stage_dir|assets_dir|seed_dir|project)\}")
 
 
-def _harness_types():
-    """Lazy import — avoid host ↔ web.studio circular import at package load."""
-    from curioshelf.web.studio_harness import StudioActionFailed, StudioHarness
+class ScriptActionFailed(RuntimeError):
+    """A host-script step's Studio verb returned ok=False."""
 
-    return StudioHarness, StudioActionFailed
+    def __init__(self, verb: str, result: dict[str, Any]) -> None:
+        super().__init__(f"{verb} failed: {result.get('error') or result}")
+        self.verb = verb
+        self.result = result
+
+
+class _Desk(Protocol):
+    def do(self, verb: str, **params: Any) -> dict[str, Any]: ...
+
+    def observe(self) -> dict[str, Any]: ...
 
 
 def _subst(value: Any, mapping: dict[str, str]) -> Any:
@@ -61,16 +70,33 @@ def _subst(value: Any, mapping: dict[str, str]) -> Any:
     return value
 
 
+def _ok(desk: _Desk, verb: str, **params: Any) -> dict[str, Any]:
+    res = desk.do(verb, **params)
+    if not res.get("ok"):
+        raise ScriptActionFailed(verb, res)
+    return res
+
+
 def run_steps(
     steps: list[dict[str, Any]],
     *,
+    desk: _Desk | None = None,
     harness: Any | None = None,
     substitutions: dict[str, str] | None = None,
     stop_on_error: bool = True,
 ) -> dict[str, Any]:
-    """Execute ``[{do: {verb: params}}, …]`` against Studio product verbs."""
-    StudioHarness, StudioActionFailed = _harness_types()
-    h = harness or StudioHarness()
+    """Execute ``[{do: {verb: params}}, …]`` against Studio product verbs.
+
+    Prefer ``desk=session.desk`` (DI-built). ``harness`` is accepted for
+    story runners that already hold a ``StudioHarness`` (uses ``harness.desk``).
+    """
+    if desk is None and harness is not None:
+        desk = harness.desk
+    if desk is None:
+        from curioshelf.web.session import reset_session
+
+        desk = reset_session().desk
+
     mapping = dict(substitutions or {})
     last: dict[str, Any] = {}
     results: list[dict[str, Any]] = []
@@ -92,24 +118,38 @@ def run_steps(
 
         expect_error = step.get("expect_error")
         if expect_error:
-            res = h.run(verb, **params)
+            res = desk.do(verb, **params)
             if res.get("ok"):
-                raise StudioActionFailed(
-                    f"step[{index}] {verb}: expected failure ({expect_error!r}) but ok"
+                raise ScriptActionFailed(
+                    verb,
+                    {
+                        "ok": True,
+                        "error": (
+                            f"step[{index}] {verb}: expected failure "
+                            f"({expect_error!r}) but ok"
+                        ),
+                    },
                 )
             err = str(res.get("error") or "")
             if expect_error not in err:
-                raise StudioActionFailed(
-                    f"step[{index}] {verb}: error {err!r} missing {expect_error!r}"
+                raise ScriptActionFailed(
+                    verb,
+                    {
+                        "ok": False,
+                        "error": (
+                            f"step[{index}] {verb}: error {err!r} "
+                            f"missing {expect_error!r}"
+                        ),
+                    },
                 )
             last = {"ok": False, "error": err, "verb": verb}
         else:
             try:
-                last = h.ok(verb, **params)
-            except StudioActionFailed:
+                last = _ok(desk, verb, **params)
+            except ScriptActionFailed:
                 if stop_on_error:
                     raise
-                last = h.run(verb, **params)
+                last = desk.do(verb, **params)
         results.append(
             {
                 "ok": last.get("ok", True),
@@ -123,7 +163,7 @@ def run_steps(
         "count": len(results),
         "results": results,
         "result": {k: v for k, v in last.items() if k != "observe"},
-        "observe": h.observe(),
+        "observe": desk.observe(),
     }
 
 
@@ -148,9 +188,8 @@ def run_yaml(
 
     from curioshelf.web.session import reset_session
 
-    StudioHarness, StudioActionFailed = _harness_types()
-    reset_session()
-    harness = StudioHarness()
+    session = reset_session()
+    desk = session.desk
 
     proj = project_path or data.get("project") or data.get("project_path")
     mapping = {
@@ -162,10 +201,10 @@ def run_yaml(
     }
     if proj:
         p = Path(_subst(str(proj), mapping))
-        harness.ok("open_project", path=str(p))
+        _ok(desk, "open_project", path=str(p))
         mapping["project"] = str(p)
 
-    out = run_steps(steps, harness=harness, substitutions=mapping)
+    out = run_steps(steps, desk=desk, substitutions=mapping)
     out["script"] = {
         "path": str(path),
         "id": data.get("id"),
@@ -214,12 +253,11 @@ def main(argv: list[str] | None = None) -> int:
         help="enforce complete.expect when present (needs tests on path)",
     )
     args = parser.parse_args(argv)
-    _, StudioActionFailed = _harness_types()
     try:
         out = run_yaml(
             args.script, project_path=args.project, check_expect=args.check_expect
         )
-    except (OSError, ValueError, StudioActionFailed) as exc:
+    except (OSError, ValueError, ScriptActionFailed) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(

@@ -95,7 +95,7 @@ def get_curioshelf_injector(*, config: Optional[Config] = None) -> Any:
 
 def inject_studio_desk(session: Any, *, config: Optional[Config] = None) -> Any:
     """Build ``StudioDesk`` with DI-provided product services."""
-    from curioshelf.web.studio import StudioDesk
+    from curioshelf.studio import StudioDesk
 
     inj = get_curioshelf_injector(config=config)
     measure = inj.inject(ImageMeasureService)

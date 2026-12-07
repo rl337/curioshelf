@@ -25,9 +25,10 @@ class WebSession:
 
     @property
     def desk(self) -> Any:
-        """Sanity-like studio action layer shared by HTTP and StudioHarness.
+        """Injected ``StudioDesk`` — shared by HTTP, host clients, and harness.
 
-        Built via ``curioshelf.di`` so kinds store + completeness are injected.
+        Composition root: ``curioshelf.di.inject_studio_desk`` (never constructed
+        ad-hoc from adapters).
         """
         if self._desk is None:
             from curioshelf.di import inject_studio_desk

@@ -17,9 +17,9 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
   Game-host pipeline (Pale Blue Dot, Boulder Roll, FOLK as one host): tracking
   [#12](https://github.com/rl337/curioshelf/issues/12), acceptance stories in
   [USER_STORIES_GAME_ASSETS.md](USER_STORIES_GAME_ASSETS.md).
-  Studio actions: `StudioDesk` / `StudioHarness` (`curioshelf.web`) — same verbs as the
-  UI, acceptance via `tests/test_studio_acceptance.py` (STU-*) and MechaHarness-shaped
-  YAML stages under `tests/stories/suites/` (**M1–M8** game_assets).
+  Studio actions: `StudioDesk` / `StudioHarness` (`curioshelf.studio`) — same verbs as the
+  UI, assembled via `curioshelf.di`, acceptance via `tests/test_studio_acceptance.py`
+  (STU-*) and MechaHarness-shaped YAML stages under `tests/stories/suites/` (**M1–M8**).
   **Host access:** other projects call the action layer via Python
   (`curioshelf.host.HeadlessClient` / `PaleBlueDotClient`) or YAML
   (`curioshelf.host.run_yaml` / `python -m curioshelf.host.script`) — see
