@@ -41,6 +41,7 @@ jobs:
             curioshelf/tools/gen.py \
             curioshelf/di.py \
             curioshelf/project_kinds.py \
+            curioshelf/web/import_routes.py \
             curioshelf/web/studio.py \
             curioshelf/web/studio_harness.py \
             tests/stories
@@ -60,6 +61,7 @@ jobs:
             curioshelf/tools/gen.py \
             curioshelf/di.py \
             curioshelf/project_kinds.py \
+            curioshelf/web/import_routes.py \
             curioshelf/web/studio.py \
             curioshelf/web/studio_harness.py \
             tests/stories

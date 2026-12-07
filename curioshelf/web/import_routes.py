@@ -1,0 +1,172 @@
+"""Network import/export and blob transfer (see IMPORT_FORMAT.md).
+
+    POST /api/v1/import          body: a curioshelf-import/1 stream (YAML)   ?dry_run &continue_on_error &verify
+    GET  /api/v1/export          the open project as a stream
+    POST /api/v1/blobs/missing   {"digests": [...]} -> {"missing": [...]}
+    PUT  /api/v1/blobs/{sha256}  raw bytes; the server checks the hash
+    HEAD|GET /api/v1/blobs/{sha256}
+
+Every call acts on the project the server has open, through the desk's own in-memory state, so an import is visible
+immediately and is not overwritten by a later save.  ``file:`` references are refused: a network caller must upload the
+blob and refer to it by digest, otherwise a stream could make the server read any file it has access to.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+
+from curioshelf.assets.cas import FilesystemCas
+from curioshelf.importfmt import dump_stream, import_stream
+from curioshelf.web.session import get_session
+
+router = APIRouter(prefix="/api/v1")
+
+_DIGEST = re.compile(r"^[0-9a-f]{64}$")
+_MB = 1024 * 1024
+MAX_BLOB = (
+    int(os.environ.get("CURIOSHELF_MAX_BLOB_MB", "256")) * _MB
+)  # a blob is held in memory while it is checked
+MAX_STREAM = int(os.environ.get("CURIOSHELF_MAX_STREAM_MB", "64")) * _MB
+_write_lock = (
+    threading.Lock()
+)  # one import at a time; they read, check and replace the whole catalogue
+
+
+def _open() -> tuple[Any, Path]:
+    """The desk and root of the project the server has open (409 if none)."""
+    s = get_session()
+    desk = s.desk
+    root = desk.state.project_root or s.app.current_project_path
+    if root is None:
+        raise HTTPException(409, "no project open on this server")
+    return desk, Path(root)
+
+
+def _cas(root: Path) -> FilesystemCas:
+    return FilesystemCas(root / "media" / "cas")
+
+
+def _digest(value: str) -> str:
+    v = value.lower()
+    if not _DIGEST.match(v):
+        raise HTTPException(400, "digest must be 64 lowercase hex characters (sha256)")
+    return v
+
+
+async def _body(request: Request, limit: int) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(413, f"body larger than {limit // _MB} MB")
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise HTTPException(413, f"body larger than {limit // _MB} MB")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.post("/import")
+async def import_records(
+    request: Request,
+    dry_run: bool = Query(False, description="validate and report; write nothing"),
+    continue_on_error: bool = Query(
+        False, description="apply the valid records even if others fail"
+    ),
+    verify: bool = Query(
+        False, description="re-hash every blob a digest points at (slow)"
+    ),
+) -> JSONResponse:
+    """Apply a stream.  200 with the report when it is clean, 422 with the same report when it is not."""
+    desk, root = _open()
+    try:
+        text = (await _body(request, MAX_STREAM)).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(400, f"stream is not UTF-8: {exc}") from exc
+
+    def adopt(kinds: Any) -> None:
+        desk.state.project_kinds = kinds
+        desk.kinds_store.save(root, kinds)
+
+    def run() -> dict[str, Any]:
+        with _write_lock:
+            report = import_stream(
+                text,
+                project_root=root,
+                dry_run=dry_run,
+                continue_on_error=continue_on_error,
+                verify=verify,
+                allow_files=False,
+                kinds=desk.state.project_kinds,
+                save=adopt,
+            )
+        return report.as_dict()
+
+    out = await run_in_threadpool(run)
+    return JSONResponse(out, status_code=200 if out["ok"] else 422)
+
+
+@router.get("/export")
+def export_records() -> Response:
+    desk, _ = _open()
+    with _write_lock:
+        text = dump_stream(desk.state.project_kinds)
+    return Response(text, media_type="text/yaml; charset=utf-8")
+
+
+@router.post("/blobs/missing")
+async def blobs_missing(request: Request) -> dict[str, Any]:
+    """Which of these digests is not in the store yet (so a client uploads only those)."""
+    _, root = _open()
+    try:
+        import json
+
+        digests = json.loads(await _body(request, MAX_STREAM))["digests"]
+        if not isinstance(digests, list):
+            raise TypeError
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(400, 'body must be {"digests": [sha256, ...]}') from exc
+    cas = _cas(root)
+    wanted = sorted({_digest(str(d)) for d in digests})
+    return {"missing": [d for d in wanted if not cas.has(d)], "checked": len(wanted)}
+
+
+@router.put("/blobs/{digest}")
+async def put_blob(digest: str, request: Request) -> dict[str, Any]:
+    _, root = _open()
+    digest = _digest(digest)
+    data = await _body(request, MAX_BLOB)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise HTTPException(400, "body does not hash to the digest in the URL")
+    cas = _cas(root)
+    created = not cas.has(digest)
+    if created:
+        await run_in_threadpool(cas.put, data)
+    return {"digest": digest, "size": len(data), "created": created}
+
+
+@router.head("/blobs/{digest}")
+def head_blob(digest: str) -> Response:
+    _, root = _open()
+    data = _cas(root).get(_digest(digest))
+    if data is None:
+        return Response(status_code=404)
+    return Response(status_code=200, headers={"Content-Length": str(len(data))})
+
+
+@router.get("/blobs/{digest}")
+def get_blob(digest: str) -> Response:
+    _, root = _open()
+    data = _cas(root).get(_digest(digest))
+    if data is None:
+        raise HTTPException(404, "no such blob")
+    return Response(data, media_type="application/octet-stream")
