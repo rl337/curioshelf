@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -45,7 +46,60 @@ def main(argv: list[str] | None = None) -> int:
             )
     ex = sub.add_parser("export", help="write the project as a stream on stdout")
     ex.add_argument("--project", required=True, type=Path)
+    pu = sub.add_parser(
+        "push", help="send a stream and its blobs to a running CurioShelf server"
+    )
+    pu.add_argument("file", help="YAML stream, or - for stdin")
+    pu.add_argument("--url", required=True, help="e.g. https://curioshelf.example.org")
+    pu.add_argument(
+        "--token-file",
+        type=Path,
+        help="file holding the bearer token (never pass tokens on argv)",
+    )
+    pu.add_argument(
+        "--base",
+        type=Path,
+        help="folder that file: paths resolve against (default: the stream's folder)",
+    )
+    pu.add_argument(
+        "--dry-run", action="store_true", help="validate on the server; upload nothing"
+    )
+    pu.add_argument("-c", "--continue-on-error", action="store_true")
+    pu.add_argument("--verify", action="store_true")
     ns = ap.parse_args(argv)
+
+    if ns.cmd == "push":
+        from curioshelf.importfmt.push import PushError, push
+
+        if ns.file == "-":
+            text, base = sys.stdin.read(), ns.base or Path.cwd()
+        else:
+            text, base = (
+                Path(ns.file).read_text(encoding="utf-8"),
+                ns.base or Path(ns.file).resolve().parent,
+            )
+        token = (
+            ns.token_file.read_text(encoding="utf-8").strip()
+            if ns.token_file
+            else os.environ.get("CURIOSHELF_TOKEN")
+        )
+        try:
+            report = push(
+                text,
+                base_dir=base,
+                url=ns.url,
+                token=token,
+                dry_run=ns.dry_run,
+                continue_on_error=ns.continue_on_error,
+                verify=ns.verify,
+                log=lambda m: print(m, file=sys.stderr),
+            )
+        except PushError as exc:
+            print(f"push failed: {exc}", file=sys.stderr)
+            return 2
+        json.dump(report, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0 if report.get("ok") else 1
 
     if ns.cmd == "export":
         sys.stdout.write(export_project(ns.project))

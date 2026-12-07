@@ -1,0 +1,152 @@
+"""``python -m curioshelf.importfmt push``: send a stream and its blobs to a running CurioShelf server.
+
+``file:`` cells are resolved on *this* machine: each blob is hashed, the server is asked which it lacks
+(``/blobs/missing``), only those are uploaded (``PUT /blobs/{sha256}``), and the stream is posted with every
+``file:`` rewritten to ``digest:``.  The server never reads our disk.  Standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from curioshelf.importfmt.records import normalise_digest
+
+_BATCH = 2000
+
+
+class PushError(RuntimeError):
+    pass
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class Client:
+    def __init__(
+        self, url: str, token: str | None = None, timeout: float = 600.0
+    ) -> None:
+        self.base = url.rstrip("/") + "/api/v1"
+        self.token, self.timeout = token, timeout
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        data: bytes | None = None,
+        ctype: str | None = None,
+        ok=(200,),
+    ):
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        if self.token:
+            req.add_header("Authorization", f"Bearer {self.token}")
+        if ctype:
+            req.add_header("Content-Type", ctype)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            if e.code in ok:
+                return e.code, body
+            raise PushError(
+                f"{method} {path}: HTTP {e.code} {body[:500].decode('utf-8', 'replace')}"
+            ) from None
+        except urllib.error.URLError as e:
+            raise PushError(f"{method} {path}: {e.reason}") from None
+
+    def missing(self, digests: list[str]) -> list[str]:
+        out: list[str] = []
+        for i in range(0, len(digests), _BATCH):
+            body = json.dumps({"digests": digests[i : i + _BATCH]}).encode()
+            _, raw = self.call("POST", "/blobs/missing", body, "application/json")
+            out += json.loads(raw)["missing"]
+        return out
+
+    def put_blob(self, digest: str, path: Path) -> None:
+        self.call(
+            "PUT", f"/blobs/{digest}", path.read_bytes(), "application/octet-stream"
+        )
+
+
+def push(
+    text: str,
+    *,
+    base_dir: Path,
+    url: str,
+    token: str | None = None,
+    dry_run: bool = False,
+    continue_on_error: bool = False,
+    verify: bool = False,
+    log: Callable[[str], None] = lambda _m: None,
+) -> dict[str, Any]:
+    """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
+    docs = [d for d in yaml.load_all(text, Loader=yaml.CSafeLoader) if d is not None]
+    local: dict[str, Path] = {}
+    for d in docs:
+        if not (isinstance(d, dict) and d.get("record") == "cell" and "file" in d):
+            continue
+        path = Path(str(d["file"]))
+        path = path if path.is_absolute() else base_dir / path
+        if not path.is_file():
+            raise PushError(
+                f"cell {d.get('entity')}/{d.get('state')}: file not found: {path}"
+            )
+        claimed = normalise_digest(d["sha256"]) if d.get("sha256") else None
+        actual = _sha256(path)
+        if claimed and claimed != actual:
+            raise PushError(
+                f"{path}: sha256 {claimed[:12]}… does not match the file ({actual[:12]}…)"
+            )
+        local[str(path)] = path
+        d.pop("file", None)
+        d.pop("sha256", None)
+        d["digest"] = f"sha256:{actual}"
+
+    by_digest: dict[str, Path] = {}
+    for p in local.values():
+        by_digest.setdefault(_sha256(p), p)
+
+    client = Client(url, token)
+    uploaded = 0
+    if not dry_run:
+        for dg in client.missing(sorted(by_digest)):
+            log(f"upload {dg[:12]}… {by_digest[dg]}")
+            client.put_blob(dg, by_digest[dg])
+            uploaded += 1
+
+    body = yaml.safe_dump_all(
+        docs, sort_keys=False, allow_unicode=True, width=10**6
+    ).encode("utf-8")
+    query = "&".join(
+        f"{k}=true"
+        for k, v in (
+            ("dry_run", dry_run),
+            ("continue_on_error", continue_on_error),
+            ("verify", verify),
+        )
+        if v
+    )
+    _, raw = client.call(
+        "POST",
+        "/import" + (f"?{query}" if query else ""),
+        body,
+        "application/yaml",
+        ok=(200, 422),
+    )
+    report = json.loads(raw)
+    report["blobs"] = len(by_digest)
+    report["uploaded"] = uploaded
+    return report
