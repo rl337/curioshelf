@@ -2,19 +2,59 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from curioshelf.web.auth import AuthMiddleware, ServerConfig
 from curioshelf.web.import_routes import router as import_router
 from curioshelf.web.routes import api
+from curioshelf.web.session import get_session
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_app() -> FastAPI:
+def _open_fixed_project(root: Path, create: bool) -> None:
+    session = get_session()
+    if not (root / "curioshelf.json").is_file():
+        if not create:
+            raise SystemExit(
+                f"{root} is not a CurioShelf project (no curioshelf.json); pass --create to make one there"
+            )
+        out = session.create_project(root.name, path=str(root))
+    else:
+        out = session.load_project(str(root))
+    if not out.get("ok"):
+        raise SystemExit(f"could not open project {root}: {out}")
+
+
+def create_app(
+    project: str | Path | None = None,
+    *,
+    create: bool | None = None,
+    auth: str | None = None,
+) -> FastAPI:
+    """Build the app.  With ``project`` (or ``CURIOSHELF_PROJECT``) the server is fixed to that project;
+    ``auth`` (or ``CURIOSHELF_AUTH``) is ``none`` or ``token``."""
+    project = project or os.environ.get("CURIOSHELF_PROJECT") or None
+    if create is None:
+        create = os.environ.get("CURIOSHELF_CREATE") == "1"
+    auth = (auth or os.environ.get("CURIOSHELF_AUTH") or "none").lower()
+    if auth not in {"none", "token"}:
+        raise SystemExit(f"unknown auth mode {auth!r} (none|token)")
+    if auth == "token" and not project:
+        raise SystemExit(
+            "token auth needs a fixed project (--project): tokens belong to a project"
+        )
+    config = ServerConfig(
+        project=Path(project).resolve() if project else None, token_auth=auth == "token"
+    )
+    if config.project is not None:
+        _open_fixed_project(config.project, create)
+
     app = FastAPI(
         title="CurioShelf",
         description=(
@@ -25,6 +65,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(api)
     app.include_router(import_router)
+    app.add_middleware(AuthMiddleware, config=config)
 
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

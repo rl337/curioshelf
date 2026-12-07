@@ -120,6 +120,10 @@ class DefaultTokenService:
         store = self._load(project_root)
         rec = store.get(digest)
         if rec is None:
+            # tokens issued by another process (``issue-token``) since this one cached the file
+            self._by_project.pop(str(project_root.resolve()), None)
+            rec = self._load(project_root).get(digest)
+        if rec is None:
             return {"ok": False, "error": "invalid token"}
         self._known.add(raw)
         return {
@@ -129,6 +133,11 @@ class DefaultTokenService:
             "source": source,
             "digest": digest,
         }
+
+    def has_tokens(self, project_root: Path) -> bool:
+        """True when at least one token has been issued for the project (re-reads the file)."""
+        self._by_project.pop(str(Path(project_root).resolve()), None)
+        return bool(self._load(Path(project_root)))
 
     def redact(self, text: str) -> str:
         out = text

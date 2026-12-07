@@ -2,16 +2,47 @@
 
 const BASE = "/api/v1";
 
-async function request(method, path, body) {
+const TOKEN_KEY = "curioshelf.token";
+
+function storedToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function askForToken() {
+  const t = window.prompt("This CurioShelf needs an access token (curioshelf-web issue-token):");
+  if (!t) return false;
+  try {
+    localStorage.setItem(TOKEN_KEY, t.trim());
+  } catch {
+    /* private mode: token lasts for this request only */
+  }
+  return true;
+}
+
+async function request(method, path, body, retried = false) {
   const opts = {
     method,
     headers: { Accept: "application/json" },
   };
+  const token = storedToken();
+  if (token) opts.headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(`${BASE}${path}`, opts);
+  if (res.status === 401 && !retried) {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (askForToken()) return request(method, path, body, true);
+  }
   const text = await res.text();
   let data;
   try {
