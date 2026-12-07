@@ -32,6 +32,11 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
   CI (GitHub Actions): ruff lint/format on GA/Studio gate paths, then
   `pytest -m "not qt and not display"` (no PySide6/svglib/FOLK required).
 
+### Import format
+
+Hosts bring data in as a stream of YAML documents (one record each, like LDIF for LDAP):
+`python -m curioshelf.importfmt import|check|export`. Spec: [IMPORT_FORMAT.md](IMPORT_FORMAT.md).
+
 ### Host action layer (M7 / M8)
 
 - **Acquire + bind:** `ingest_bytes`, `produce_cell` (txt2img), `img2img`,

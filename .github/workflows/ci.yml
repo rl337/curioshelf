@@ -34,6 +34,7 @@ jobs:
             curioshelf/avatars \
             curioshelf/gen \
             curioshelf/host \
+            curioshelf/importfmt \
             curioshelf/kinds \
             curioshelf/l10n \
             curioshelf/packs \
@@ -52,6 +53,7 @@ jobs:
             curioshelf/avatars \
             curioshelf/gen \
             curioshelf/host \
+            curioshelf/importfmt \
             curioshelf/kinds \
             curioshelf/l10n \
             curioshelf/packs \

@@ -1,0 +1,75 @@
+"""``python -m curioshelf.importfmt import|check|export`` (the ldapadd / ldapsearch of CurioShelf)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from curioshelf.importfmt.apply import import_stream
+from curioshelf.importfmt.export import export_project
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="curioshelf.importfmt", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, helptext in (
+        ("import", "apply a stream to a project"),
+        ("check", "validate only; write nothing"),
+    ):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("file", help="YAML stream, or - for stdin")
+        p.add_argument(
+            "--project",
+            required=True,
+            type=Path,
+            help="CurioShelf project root (holds media/cas)",
+        )
+        p.add_argument(
+            "--base",
+            type=Path,
+            help="folder that file: paths resolve against (default: the stream's folder)",
+        )
+        p.add_argument(
+            "--verify",
+            action="store_true",
+            help="re-hash every digest-referenced blob (slow)",
+        )
+        if name == "import":
+            p.add_argument(
+                "-c",
+                "--continue-on-error",
+                action="store_true",
+                help="apply valid records even if others fail",
+            )
+    ex = sub.add_parser("export", help="write the project as a stream on stdout")
+    ex.add_argument("--project", required=True, type=Path)
+    ns = ap.parse_args(argv)
+
+    if ns.cmd == "export":
+        sys.stdout.write(export_project(ns.project))
+        return 0
+
+    if ns.file == "-":
+        text, base = sys.stdin.read(), ns.base or Path.cwd()
+    else:
+        text, base = (
+            Path(ns.file).read_text(encoding="utf-8"),
+            ns.base or Path(ns.file).resolve().parent,
+        )
+    report = import_stream(
+        text,
+        project_root=ns.project,
+        base_dir=base,
+        dry_run=ns.cmd == "check",
+        continue_on_error=getattr(ns, "continue_on_error", False),
+        verify=ns.verify,
+    )
+    json.dump(report.as_dict(), sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0 if report.ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

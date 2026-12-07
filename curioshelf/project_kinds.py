@@ -238,7 +238,9 @@ def read_project_kinds(project_root: Path) -> ProjectKinds:
     )
     if store.is_file():
         entities = json.loads(store.read_text(encoding="utf-8"))
-        for eid, edata in (entities.get("entities") or entities).items():
+        # an empty ``entities`` map is falsy, so test for the key rather than the value
+        rows = entities.get("entities", entities)
+        for eid, edata in rows.items():
             pk.entities[str(eid)] = KindEntity.from_dict({**edata, "id": eid})
     return pk
 
