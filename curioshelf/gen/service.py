@@ -9,6 +9,10 @@ import re
 from pathlib import Path
 from typing import Any, Protocol
 
+from curioshelf.gen.profiles import default_image_model_registry
+from curioshelf.gen.raster import ImageModelRegistry, resolve_raster_params
+from curioshelf.project_kinds import ProjectKinds
+
 SECRET_PATTERNS = (
     re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*\S+"),
     re.compile(r"sk-[A-Za-z0-9]{8,}"),
@@ -56,10 +60,15 @@ class GenService(Protocol):
 
 
 class DefaultGenService:
-    """In-process gen.* with content-hash cache and mock backends."""
+    """In-process gen.* with content-hash cache and mock backends.
 
-    def __init__(self) -> None:
+    Image models are injectable via ``models`` (``ImageModelRegistry``).
+    Templates pick a profile with ``profile``; callers pass binding overrides only.
+    """
+
+    def __init__(self, models: ImageModelRegistry | None = None) -> None:
         self.templates: dict[str, Any] = {}
+        self.models = models or default_image_model_registry()
         self._cache: dict[str, dict[str, Any]] = {}
         self._call_counts: dict[str, int] = {"judge": 0, "complete": 0, "comfy": 0}
         self._budgets: dict[str, int | None] = {
@@ -67,6 +76,7 @@ class DefaultGenService:
             "complete": None,
             "comfy": None,
         }
+        self.kinds: ProjectKinds | None = None
 
     def load_templates(self, path: Path) -> dict[str, Any]:
         path = Path(path)
@@ -114,28 +124,73 @@ class DefaultGenService:
                 "error": f"comfy backend {backend!r} not available in-process",
             }
         params = dict(params or {})
-        seed = int(params.get("seed") or 0)
-        model = str(tmpl.get("model") or params.get("model") or "mock-sdxl.safetensors")
+        profile_id = str(
+            params.get("profile")
+            or tmpl.get("profile")
+            or self._infer_profile_id(tmpl)
+        )
+        try:
+            profile = self.models.require(profile_id)
+        except KeyError as exc:
+            return {"ok": False, "error": str(exc)}
+
+        try:
+            raster = resolve_raster_params(
+                template=tmpl,
+                template_id=template_id,
+                profile=profile,
+                params=params,
+                kinds=self.kinds,
+                entity_id=params.get("entity_id"),
+                state=params.get("state"),
+                run_id=params.get("run_id"),
+            )
+            graph = profile.build_graph(raster)
+        except (KeyError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+        model_filename = profile.model_filename()
+        seed = raster.seed
         artifact = {
             "candidate_id": f"{template_id}-{seed}",
             "template_id": template_id,
             "seed": seed,
-            "model": model,
-            "model_filename": Path(model).name,
+            "profile": profile.id,
+            "model": model_filename,
+            "model_filename": Path(model_filename).name,
             "graph_version": tmpl.get("version") or "1",
+            "width": raster.width,
+            "height": raster.height,
+            "mode": raster.mode,
+            "prompt": raster.prompt,
             "bytes_sha256": hashlib.sha256(
-                f"{template_id}:{seed}:{model}".encode()
+                f"{template_id}:{seed}:{profile.id}:{raster.prompt}".encode()
             ).hexdigest(),
             "backend": "mock",
+            "graph": graph,
+            "raster": raster.as_dict(),
         }
         return {
             "ok": True,
             "status": "succeeded",
             "artifact": artifact,
-            "model_filename": Path(model).name,
+            "model_filename": Path(model_filename).name,
+            "profile": profile.id,
             "template_id": template_id,
             "template_version": tmpl.get("version") or "1",
+            "graph": graph,
+            "raster": raster.as_dict(),
         }
+
+    @staticmethod
+    def _infer_profile_id(tmpl: dict[str, Any]) -> str:
+        """Back-compat: old templates with ``model: sdxl/...`` map to sdxl-match3."""
+        model = str(tmpl.get("model") or "")
+        if "qwen" in model.lower() or tmpl.get("graph_family") == "qwen":
+            return "qwen-image-2512-lightning"
+        if model or tmpl.get("graph"):
+            return "sdxl-match3"
+        return "qwen-image-2512-lightning"
 
     def judge(
         self,

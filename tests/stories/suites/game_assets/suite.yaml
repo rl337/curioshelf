@@ -27,3 +27,9 @@ milestones:
   M6:
     title: Localization + audio
     stories: [GA-34, GA-35, GA-36, GA-37, GA-38, GA-39, GA-40, GA-41, GA-UX-06, GA-UX-07]
+  M7:
+    title: Acquire + bind (PBD host path)
+    stories: [GA-M7, GA-M7-img2img]
+  M8:
+    title: Scene3D materials / meshes / compounds + preview
+    stories: [GA-M8]

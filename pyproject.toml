@@ -39,6 +39,7 @@ pytest-cov = "^4.0.0"
 [tool.poetry.scripts]
 curioshelf = "curioshelf.__main__:main"
 curioshelf-web = "curioshelf.web.server:main"
+curioshelf-script = "curioshelf.host.script:main"
 
 [build-system]
 requires = ["poetry-core"]

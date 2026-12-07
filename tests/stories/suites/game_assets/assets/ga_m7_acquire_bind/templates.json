@@ -1,0 +1,32 @@
+{
+  "templates": {
+    "match3-still": {
+      "id": "match3-still",
+      "version": "4",
+      "profile": "qwen-image-2512-lightning",
+      "mode": "txt2img",
+      "size": [64, 64],
+      "prompt_template": "Stylised hand-painted video game match-3 piece: {name}, readable silhouette, transparent background, soft cel shading",
+      "criteria": [
+        "readable_64px",
+        "sibling_silhouette",
+        "transparent_bg",
+        "style_sheet",
+        "originality"
+      ]
+    },
+    "match3-still-sdxl": {
+      "id": "match3-still-sdxl",
+      "version": "1",
+      "profile": "sdxl-match3",
+      "mode": "txt2img",
+      "size": [64, 64],
+      "prompt_template": "match-3 icon {name}",
+      "criteria": [
+        "readable_64px",
+        "transparent_bg",
+        "originality"
+      ]
+    }
+  }
+}

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from curioshelf.assets.acquire import AcquireService, parse_binding
+from curioshelf.assets.binding import ArtifactCommitService
 from curioshelf.assets.cas import ContentAddressedStore, FilesystemCas
 from curioshelf.assets.manifest import ManifestRoundTripService
 from curioshelf.assets.measure import ImageMeasureService
@@ -35,6 +37,7 @@ from curioshelf.kinds.store import ProjectKindsStore
 from curioshelf.l10n import L10nService
 from curioshelf.packs import PackService
 from curioshelf.project_kinds import ProjectKinds, load_kinds_file
+from curioshelf.scene3d import Scene3DService
 from curioshelf.web import graph
 
 # Must stay aligned with curioshelf/web/static/js/app.js STRUCTURE (base story kinds).
@@ -135,12 +138,15 @@ class StudioDesk:
         candidates: CandidateService,
         contracts: ContractService,
         produce: ProduceGraphService,
+        commit: ArtifactCommitService,
+        acquire: AcquireService,
         mesh: MeshMeasureService,
         svg: SvgMeasureService,
         packs: PackService,
         avatars: AvatarService,
         l10n: L10nService,
         audio: AudioService,
+        scene3d: Scene3DService,
     ) -> None:
         from curioshelf.web.session import WebSession as _WebSession
 
@@ -159,12 +165,15 @@ class StudioDesk:
         self.candidates = candidates
         self.contracts = contracts
         self.produce = produce
+        self.commit = commit
+        self.acquire = acquire
         self.mesh = mesh
         self.svg = svg
         self.packs = packs
         self.avatars = avatars
         self.l10n = l10n
         self.audio = audio
+        self.scene3d = scene3d
         self.state = StudioState()
 
     # --- dispatch -------------------------------------------------------------
@@ -293,6 +302,20 @@ class StudioDesk:
             "mark_harmony_changed": self.mark_harmony_changed,
             "import_audio_kit": self.import_audio_kit,
             "export_audio_kit": self.export_audio_kit,
+            # Product verbs (M7): acquire bytes + bind to cells (PBD host path).
+            "commit_artifact": self.commit_artifact,
+            "ingest_bytes": self.ingest_bytes,
+            "produce_cell": self.produce_cell,
+            "img2img": self.img2img,
+            "join_artifacts": self.join_artifacts,
+            "attach_digest": self.attach_digest,
+            # Product verbs (M8): scene3d materials / meshes / compounds / preview.
+            "ensure_scene3d_kinds": self.ensure_scene3d_kinds,
+            "create_material": self.create_material,
+            "create_mesh": self.create_mesh,
+            "create_textured_mesh": self.create_textured_mesh,
+            "create_compound": self.create_compound,
+            "render_preview": self.render_preview,
         }
 
     def structure_catalog(self) -> list[dict[str, Any]]:
@@ -1180,13 +1203,24 @@ class StudioDesk:
         seed: int = 0,
         backend: str = "mock",
         entity_id: str | None = None,
+        state: str | None = None,
+        profile: str | None = None,
+        prompt: str | None = None,
         model: str | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {"seed": seed}
         if entity_id:
             params["entity_id"] = entity_id
+        if state:
+            params["state"] = state
+        if profile:
+            params["profile"] = profile
+        if prompt:
+            params["prompt"] = prompt
         if model:
-            params["model"] = model
+            params["ckpt_name"] = model
+        if self.state.project_kinds is not None:
+            self.gen.kinds = self.state.project_kinds
         return self.gen.comfy_submit(
             template_id=template_id, params=params, backend=backend
         )
@@ -1868,6 +1902,442 @@ class StudioDesk:
         return self.audio.export_kit(
             self.state.project_kinds, dest_path=Path(dest_path)
         )
+
+    # --- M7: acquire + bind (upload / produce / join → cell) -----------------
+
+    def _project_root_or_error(self) -> Path | dict[str, Any]:
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        return Path(root)
+
+    def commit_artifact(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        data_path: str | Path | None = None,
+        data_hex: str | None = None,
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        tool: str | None = None,
+        version: str | None = None,
+        seed: int | None = None,
+        provenance: dict[str, Any] | None = None,
+        inputs: list[dict[str, Any]] | None = None,
+        suffix: str = ".bin",
+    ) -> dict[str, Any]:
+        """Product: associate raw bytes with a cell (shared commit path)."""
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        if data_path is not None:
+            raw = Path(data_path).read_bytes()
+            suffix = Path(data_path).suffix or suffix
+        elif data_hex is not None:
+            raw = bytes.fromhex(data_hex)
+        else:
+            return {"ok": False, "error": "data_path or data_hex required"}
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool=tool,
+            version=version,
+            seed=seed,
+        )
+        out = self.commit.commit_artifact(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            data=raw,
+            provenance=provenance,
+            inputs=inputs,
+            suffix=suffix,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def ingest_bytes(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        path: str | Path | None = None,
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: third-party / handmade upload into a bound cell."""
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool="ingest_bytes",
+        )
+        out = self.acquire.ingest_bytes(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            path=path,
+            provenance=provenance,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def produce_cell(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        template_id: str | None = None,
+        n: int = 1,
+        seeds: list[int] | None = None,
+        backend: str = "mock",
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        params: dict[str, Any] | None = None,
+        bind_each: bool = False,
+    ) -> dict[str, Any]:
+        """Product: text-to-image N takes; multi-take defaults to intermediates.
+
+        For redraw-from-source use ``img2img``.
+        """
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool="gen.comfy.txt2img",
+        )
+        out = self.acquire.produce_cell(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            template_id=template_id,
+            n=n,
+            seeds=seeds,
+            backend=backend,
+            params=params,
+            bind_each=bind_each,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def img2img(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        source_digest: str | None = None,
+        source_path: str | Path | None = None,
+        source_entity_id: str | None = None,
+        source_state: str | None = None,
+        template_id: str | None = None,
+        denoise: float | None = None,
+        prompt: str | None = None,
+        n: int = 1,
+        seed: int | None = None,
+        seeds: list[int] | None = None,
+        backend: str = "mock",
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        params: dict[str, Any] | None = None,
+        bind_each: bool = False,
+    ) -> dict[str, Any]:
+        """Product: image-to-image redraw from a source raster into a bound cell.
+
+        Distinct from ``produce_cell`` (txt2img). Source via digest, path, or
+        another cell's tip. Records ``depends_on`` the source digest.
+        """
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool="gen.comfy.img2img",
+        )
+        use_seeds = list(seeds) if seeds is not None else None
+        use_n = n
+        if seed is not None and use_seeds is None:
+            use_seeds = [int(seed)]
+            use_n = 1
+        out = self.acquire.img2img(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            source_digest=source_digest,
+            source_path=source_path,
+            source_entity_id=source_entity_id,
+            source_state=source_state,
+            template_id=template_id,
+            denoise=denoise,
+            prompt=prompt,
+            n=use_n,
+            seeds=use_seeds,
+            backend=backend,
+            params=params,
+            bind_each=bind_each,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def join_artifacts(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        digests: list[str] | None = None,
+        op: str = "hstrip",
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: compose N digests (strip join / concat) and bind result.
+
+        Omit ``digests`` to join intermediate artifacts already on the cell
+        (produce×N → join → tip).
+        """
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool=f"join.{op}",
+        )
+        out = self.acquire.join_artifacts(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            digests=list(digests) if digests is not None else None,
+            op=op,
+            provenance=provenance,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def attach_digest(
+        self,
+        *,
+        entity_id: str,
+        state: str = "still",
+        digest: str,
+        role: str = "tip",
+        kind: str | None = None,
+        run_id: str | None = None,
+        recipe: str | None = None,
+        provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: re-bind an existing CAS digest as a cell asset."""
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        binding = parse_binding(
+            entity_id=entity_id,
+            state=state,
+            kind=kind,
+            run_id=run_id,
+            role=role,
+            recipe=recipe,
+            tool="attach_digest",
+        )
+        out = self.acquire.attach_digest(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            binding=binding,
+            digest=digest,
+            provenance=provenance,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    # --- M8: scene3d (material / mesh / textured / compound + preview) -------
+
+    def ensure_scene3d_kinds(self) -> dict[str, Any]:
+        """Product: register material/mesh/textured_mesh/compound kinds."""
+        out = self.scene3d.ensure_kinds(self.state.project_kinds)
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def create_material(
+        self,
+        *,
+        entity_id: str,
+        name: str | None = None,
+        texture_entity_id: str | None = None,
+        color: list[int] | None = None,
+        tint: list[float] | None = None,
+        repeat: float | None = None,
+        fit: bool | None = None,
+        glow: float | None = None,
+        shine: float | None = None,
+        spec: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: material = texture binding + shading params."""
+        payload = dict(spec or {})
+        if texture_entity_id is not None:
+            payload["texture_entity_id"] = texture_entity_id
+        if color is not None:
+            payload["color"] = color
+        if tint is not None:
+            payload["tint"] = tint
+        if repeat is not None:
+            payload["repeat"] = repeat
+        if fit is not None:
+            payload["fit"] = fit
+        if glow is not None:
+            payload["glow"] = glow
+        if shine is not None:
+            payload["shine"] = shine
+        out = self.scene3d.create_material(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            name=name,
+            spec=payload,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def create_mesh(
+        self,
+        *,
+        entity_id: str,
+        name: str | None = None,
+        primitive: str = "box",
+        size: list[float] | None = None,
+        slots: dict[str, str] | None = None,
+        spec: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Product: mesh geometry + UV material slots."""
+        payload = dict(spec or {})
+        payload.setdefault("primitive", primitive)
+        if size is not None:
+            payload["size"] = size
+        if slots is not None:
+            payload["slots"] = slots
+        out = self.scene3d.create_mesh(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            name=name,
+            spec=payload,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def create_textured_mesh(
+        self,
+        *,
+        entity_id: str,
+        mesh_id: str,
+        materials: dict[str, str] | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: mesh + material bindings on slots."""
+        out = self.scene3d.create_textured_mesh(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            mesh_id=mesh_id,
+            materials=materials,
+            name=name,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def create_compound(
+        self,
+        *,
+        entity_id: str,
+        children: list[dict[str, Any]],
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: group textured meshes / compounds with transforms (pod assembly)."""
+        out = self.scene3d.create_compound(
+            self.state.project_kinds,
+            entity_id=entity_id,
+            children=children,
+            name=name,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+        return out
+
+    def render_preview(
+        self,
+        *,
+        entity_id: str,
+        size: int = 256,
+        state: str = "preview",
+        run_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Product: render material/mesh/textured_mesh/compound preview → bound tip."""
+        root = self._project_root_or_error()
+        if isinstance(root, dict):
+            return root
+        out = self.scene3d.render_preview(
+            self.state.project_kinds,
+            self.cas,
+            project_root=root,
+            entity_id=entity_id,
+            size=size,
+            state=state,
+            run_id=run_id,
+        )
+        if out.get("ok"):
+            self._persist_kinds()
+            # Surface in Studio preview pane
+            self.state.preview = out.get("preview")
+            self.state.active_tab = "preview"
+        return out
 
     def _persist_kinds(self) -> None:
         root = self.state.project_root or self.session.app.current_project_path

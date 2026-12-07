@@ -1,0 +1,123 @@
+id: ga_m7_acquire_bind
+suite: game_assets
+milestone: M7
+persona: pbd.artlead
+title: Acquire + bind — upload, produce×N, join tip for Pale Blue Dot
+narrative: >
+  Pale Blue Dot acquires bytes two ways into the same cell model: handmade
+  upload for a still, and generate five strip-frame takes that stay as
+  intermediates until a join binds the composed strip as the tip asset.
+  Bindings (project, run, entity, state, kind) are required; generation and
+  upload are additive acquire verbs sharing commit_artifact.
+implementation: >
+  Product verbs: load_gen_templates, create_entity, ingest_bytes, produce_cell,
+  join_artifacts, attach_digest. Services via curioshelf.di (AcquireService,
+  ArtifactCommitService, GenService, ContentAddressedStore).
+validation: >
+  Handmade still tip has sha256 + measurement; produce_cell n=5 yields five
+  intermediate digests without overwriting tip; join_artifacts (no digests)
+  composes cell intermediates into strip tip with depends_on; vector upload
+  binds; document opens as match3-piece.
+footnotes:
+  - "M7 — acquire/bind spine for PBD host path"
+  - "upload ∥ produce ∥ join → commit_artifact(binding)"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-m7
+        path: "{workspace}/pbd-m7"
+        mode: both
+        author: pbd.artlead
+  - do:
+      open_project:
+        path: "{workspace}/pbd-m7"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      load_gen_templates:
+        templates_path: "{assets_dir}/templates.json"
+    expect:
+      - {kind: equals, key: result.count, value: 2}
+      - {kind: includes, key: result.template_ids, value: match3-still}
+      - {kind: includes, key: result.template_ids, value: match3-still-sdxl}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: junk-burnt-wire
+        name: Junk Burnt Wire
+        metadata: {recipe: junk-burnt-wire, gen_template: match3-still}
+  - do:
+      ingest_bytes:
+        entity_id: junk-burnt-wire
+        state: still
+        path: "{assets_dir}/seed/handmade-still.png"
+        role: tip
+        run_id: pbd-run-m7
+        provenance: {host: palebluedot, source: handmade}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.acquire, value: ingest_bytes}
+      - {kind: equals, key: result.role, value: tip}
+      - {kind: "false", key: result.intermediate}
+      - {kind: nonempty, key: result.sha256}
+      - {kind: equals, key: result.measurement.width, value: 64}
+      - {kind: equals, key: result.measurement.height, value: 64}
+  - do:
+      produce_cell:
+        entity_id: junk-burnt-wire
+        state: strip
+        template_id: match3-still
+        n: 5
+        seeds: [0, 1, 2, 3, 4]
+        run_id: pbd-run-m7
+        backend: mock
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.acquire, value: produce_cell}
+      - {kind: equals, key: result.count, value: 5}
+      - {kind: nonempty, key: result.digests}
+  - do:
+      join_artifacts:
+        entity_id: junk-burnt-wire
+        state: strip
+        op: hstrip
+        role: tip
+        run_id: pbd-run-m7
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.acquire, value: join_artifacts}
+      - {kind: equals, key: result.op, value: hstrip}
+      - {kind: equals, key: result.input_count, value: 5}
+      - {kind: equals, key: result.role, value: tip}
+      - {kind: "false", key: result.intermediate}
+      - {kind: nonempty, key: result.sha256}
+      - {kind: equals, key: result.measurement.frame_count, value: 5}
+      - {kind: equals, key: result.measurement.frame_size, value: [64, 64]}
+  - do:
+      ingest_bytes:
+        entity_id: junk-burnt-wire
+        state: vector
+        path: "{assets_dir}/seed/handmade-vector.svg"
+        role: tip
+        run_id: pbd-run-m7
+        provenance: {host: palebluedot, handmade: true}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      open_document:
+        entity_id: junk-burnt-wire
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: equals, key: observe.document.kind, value: match3-piece}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: match3-piece}
+    - {kind: "true", key: observe.document_open}
+cleanup: []

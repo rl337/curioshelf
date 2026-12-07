@@ -31,8 +31,9 @@ timecode; scene-menu / choice graph; contact sheet; listening).
 Related design: [development/design-cms-versioned-core.md](../development/design-cms-versioned-core.md),
 web UI under `curioshelf/web/`. Game-asset **host** acceptance (one component
 family on this continuum): [USER_STORIES_GAME_ASSETS.md](USER_STORIES_GAME_ASSETS.md)
-(issues #1–#14 / tracking #12). FOLK comic/previs and Studio stories:
-`production/foundations/user-stories.md`.
+(issues #1–#14 / tracking #12). Hosts drive Studio verbs via code or YAML —
+[HOST_ACTION_LAYER.md](HOST_ACTION_LAYER.md) (M7 acquire/bind, M8 scene3d).
+FOLK comic/previs and Studio stories: `production/foundations/user-stories.md`.
 
 ---
 

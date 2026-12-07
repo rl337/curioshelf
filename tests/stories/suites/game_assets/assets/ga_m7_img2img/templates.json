@@ -1,0 +1,22 @@
+{
+  "templates": {
+    "face-redraw": {
+      "id": "face-redraw",
+      "version": "1",
+      "profile": "qwen-image-2512-lightning",
+      "mode": "img2img",
+      "size": [64, 64],
+      "prompt_template": "Head-and-shoulders portrait of the same character as in the picture: {name}. Natural well-proportioned face, soft cel shading.",
+      "negative": "blurry, text, watermark, extra limbs, multiple people, photo, photorealistic, uncanny, distorted face, extra eyes",
+      "img2img": {
+        "steps": 8,
+        "denoise": 0.45
+      },
+      "criteria": [
+        "identity_preserved",
+        "face_anatomy",
+        "originality"
+      ]
+    }
+  }
+}

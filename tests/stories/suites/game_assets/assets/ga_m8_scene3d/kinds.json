@@ -1,0 +1,16 @@
+{
+  "status_ladder": ["placeholder", "intermediate", "rendered", "final"],
+  "templates": {
+    "texture": {
+      "id": "texture",
+      "label": "Textures",
+      "required_states": [
+        {
+          "name": "still",
+          "media": { "type": "png", "width": 64, "height": 64 }
+        }
+      ],
+      "metadata_keys": []
+    }
+  }
+}

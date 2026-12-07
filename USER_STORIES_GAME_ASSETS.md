@@ -130,11 +130,15 @@ hooks that have no Studio/CLI twin.
 | **M4** | Match-3 regen loop (gen/judge/select/verify/stale) | GA-16…GA-27, GA-UX-05 | #4, #6, #8, #9 |
 | **M5** | Packs, 3D/SVG, avatars, FOLK fan-out | GA-28…GA-33 | #3 (3D/SVG), #8, #10, #11 |
 | **M6** | Localization + audio | GA-34…GA-41, GA-UX-06, GA-UX-07 | #13, #14 |
+| **M7** | Acquire + bind (upload / txt2img / img2img / join) | GA-M7, GA-M7-img2img | #6, #12 |
+| **M8** | Scene3D materials / meshes / compounds + preview | GA-M8 | #3, #12 |
 
 **Verb rule:** every `steps[].do` verb must be a product action (same surface as
 `/api/v1/studio/do`, CMS ops, or registered host tools). Narratives walk personas
 through that surface. Observing chrome (`observe`) is the proof — not a parallel
-test API.
+test API. Hosts call the same layer from Python (`curioshelf.host`) or YAML
+(`run_yaml` / `python -m curioshelf.host.script`) — see
+[HOST_ACTION_LAYER.md](HOST_ACTION_LAYER.md).
 
 Runnable stages: `tests/stories/suites/game_assets/stages/` (`milestone:` field).
 
@@ -202,6 +206,27 @@ Tracking: [#12](https://github.com/rl337/curioshelf/issues/12).
 | `GA-UX-06` | PBD Art Lead | Listening-review pane | P1 |
 | `GA-UX-07` | PBD Art Lead | Localization table browse | P1 |
 
+### M7 — Acquire + bind (host raster path)
+
+| ID | Persona | Title | Priority | Stage |
+|----|---------|-------|----------|-------|
+| `GA-M7` | PBD Art Lead | Upload, produce×N, join tip | P0 | `160_ga_m7_acquire_bind` |
+| `GA-M7-img2img` | PBD Art Lead | img2img distinct from txt2img | P0 | `170_ga_m7_img2img` |
+
+Injectable image-model profiles (`qwen-image-2512-lightning`, `sdxl-match3`, …).
+`produce_cell` is txt2img only; `img2img` redraws from source digest/path/cell tip.
+
+### M8 — Scene3D objects → pod + previews
+
+| ID | Persona | Title | Priority | Stage |
+|----|---------|-------|----------|-------|
+| `GA-M8` | PBD Art Lead | Material / mesh / textured / compound + preview | P0 | `180_ga_m8_scene3d` |
+
+```text
+texture → material → mesh → textured_mesh → compound(pod)
+                              ↘ render_preview → bound preview tip
+```
+
 ---
 
 ## Story shape (MechaHarness-aligned)
@@ -216,8 +241,9 @@ Every story below follows the MechaHarness acceptance shape
 Optional: **Cites**, **Test** module path when known.
 
 Runnable stages: `curioshelf/tests/stories/suites/<suite>/stages/*.yaml` driven by
-`StudioHarness` (`tests/stories/test_user_stories.py`). Group by **milestone** (M1–M6);
+`StudioHarness` (`tests/stories/test_user_stories.py`). Group by **milestone** (M1–M8);
 each stage’s `steps[].do` verbs must be product-facing (see § Implementation milestones).
+The same YAML step shape is the host scripting API (`curioshelf.host.run_yaml`).
 
 ## Stories
 

@@ -2,18 +2,18 @@
   "templates": {
     "match3-still": {
       "id": "match3-still",
-      "version": "3",
-      "model": "sdxl/pbd-match3-v2.safetensors",
+      "version": "4",
+      "profile": "qwen-image-2512-lightning",
+      "mode": "txt2img",
+      "size": [64, 64],
+      "prompt_template": "Stylised hand-painted video game match-3 piece: {name}, readable silhouette, transparent background, soft cel shading",
       "criteria": [
         "readable_64px",
         "sibling_silhouette",
         "transparent_bg",
         "style_sheet",
         "originality"
-      ],
-      "graph": {
-        "nodes": ["LoadCheckpoint", "KSampler", "SaveImage"]
-      }
+      ]
     }
   }
 }

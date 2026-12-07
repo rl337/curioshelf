@@ -1,5 +1,11 @@
-"""Asset measure + manifest round-trip services (GA M2) — DI-bound."""
+"""Asset measure + manifest + acquire/bind services — DI-bound."""
 
+from curioshelf.assets.acquire import AcquireService, DefaultAcquireService
+from curioshelf.assets.binding import (
+    ArtifactCommitService,
+    AssetBinding,
+    DefaultArtifactCommitService,
+)
 from curioshelf.assets.cas import ContentAddressedStore, FilesystemCas
 from curioshelf.assets.manifest import (
     DefaultManifestRoundTrip,
@@ -8,7 +14,12 @@ from curioshelf.assets.manifest import (
 from curioshelf.assets.measure import ImageMeasureService, PillowImageMeasure
 
 __all__ = [
+    "AcquireService",
+    "ArtifactCommitService",
+    "AssetBinding",
     "ContentAddressedStore",
+    "DefaultAcquireService",
+    "DefaultArtifactCommitService",
     "DefaultManifestRoundTrip",
     "FilesystemCas",
     "ImageMeasureService",

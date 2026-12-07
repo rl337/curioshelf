@@ -19,7 +19,11 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
   [USER_STORIES_GAME_ASSETS.md](USER_STORIES_GAME_ASSETS.md).
   Studio actions: `StudioDesk` / `StudioHarness` (`curioshelf.web`) — same verbs as the
   UI, acceptance via `tests/test_studio_acceptance.py` (STU-*) and MechaHarness-shaped
-  YAML stages under `tests/stories/suites/` (first: **GA-01** project kinds).
+  YAML stages under `tests/stories/suites/` (**M1–M8** game_assets).
+  **Host access:** other projects call the action layer via Python
+  (`curioshelf.host.HeadlessClient` / `PaleBlueDotClient`) or YAML
+  (`curioshelf.host.run_yaml` / `python -m curioshelf.host.script`) — see
+  [HOST_ACTION_LAYER.md](HOST_ACTION_LAYER.md).
   Product tools: `curioshelf.tools` (`sprites.*`, host plugins) via `run_tool` /
   `/api/v1/tools`. Host packages (FOLK, PBD, …) register their own namespaces —
   CurioShelf does not import FOLK. FOLK pipelines use
@@ -27,6 +31,15 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
   Coverage: `pytest tests/test_studio_acceptance.py tests/stories --cov=curioshelf`.
   CI (GitHub Actions): ruff lint/format on GA/Studio gate paths, then
   `pytest -m "not qt and not display"` (no PySide6/svglib/FOLK required).
+
+### Host action layer (M7 / M8)
+
+- **Acquire + bind:** `ingest_bytes`, `produce_cell` (txt2img), `img2img`,
+  `join_artifacts`, `commit_artifact` — bytes in, cell binding out; injectable
+  image-model profiles (Qwen, SDXL/checkpoint, …).
+- **Scene3D:** `material` → `mesh` → `textured_mesh` → `compound` (pod assembly)
+  with `render_preview` at every level.
+- Drive from host repos with code or YAML (not a forked Comfy client).
 
 ### Game asset mode
 
@@ -69,6 +82,24 @@ Production asset manager: versioned CMS (universe SQLite + CAS) plus a visual
    ```
 
 ## Usage
+
+### Host scripting (code or YAML)
+
+```bash
+# YAML pipeline (same verbs as Studio / stories)
+python -m curioshelf.host.script samples/host_script_example.yaml --project /path/to/project
+```
+
+```python
+from curioshelf.host import PaleBlueDotClient, run_yaml
+
+client = PaleBlueDotClient(project_path="/path/to/project")
+client.render_preview(entity_id="pod-cabin-props")
+run_yaml("pipeline.yaml", project_path="/path/to/project")
+```
+
+Full verb map: [HOST_ACTION_LAYER.md](HOST_ACTION_LAYER.md).  
+Acceptance stories: [USER_STORIES_GAME_ASSETS.md](USER_STORIES_GAME_ASSETS.md).
 
 ### Web UI (REST + JS)
 

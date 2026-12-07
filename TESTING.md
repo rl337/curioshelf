@@ -74,6 +74,24 @@ The business logic is separated into focused controllers:
 - **Slice management** - View all slices for an object
 - **Progress tracking** - Visual feedback on completion status
 
+## Game-asset story YAML (M1–M8)
+
+Product verbs are proven by MechaHarness-shaped stages:
+
+```bash
+pytest tests/stories/test_user_stories.py -q
+# or one stage:
+pytest tests/stories/test_user_stories.py -k ga_m8_scene3d -v
+```
+
+Host projects can run the same step shape outside pytest:
+
+```bash
+python -m curioshelf.host.script path/to/script.yaml --project /path/to/project
+```
+
+See [HOST_ACTION_LAYER.md](HOST_ACTION_LAYER.md).
+
 ## 🚀 Running Tests
 
 ### Method 1: Direct Python

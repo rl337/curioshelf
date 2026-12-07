@@ -57,8 +57,10 @@ steps:
         template_id: match3-still
         seed: 7
     expect:
-      - {kind: equals, key: result.model_filename, value: pbd-match3-v2.safetensors}
-      - {kind: equals, key: result.template_version, value: "3"}
+      - {kind: equals, key: result.profile, value: qwen-image-2512-lightning}
+      - {kind: equals, key: result.model_filename, value: qwen_image_2512_fp8_e4m3fn.safetensors}
+      - {kind: equals, key: result.template_version, value: "4"}
+      - {kind: nonempty, key: result.graph}
   - do:
       gen_complete:
         prompt: "caption this piece"

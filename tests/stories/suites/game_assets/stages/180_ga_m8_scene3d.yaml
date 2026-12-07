@@ -1,0 +1,184 @@
+id: ga_m8_scene3d
+suite: game_assets
+milestone: M8
+persona: pbd.artlead
+title: Materials, meshes, textured objects, compound pod + previews
+narrative: >
+  PBD models individual objects as textured meshes (mesh + material slots
+  bound to texture cells), then assembles them into a compound (the pod).
+  Every level — material, mesh, textured mesh, compound — can render a
+  preview raster bound as the preview tip.
+implementation: >
+  Product verbs: ensure_scene3d_kinds, create_material, create_mesh,
+  create_textured_mesh, create_compound, render_preview, ingest_bytes.
+  Scene3DService + PreviewRenderer via curioshelf.di.
+validation: >
+  Two textured objects assembled into pod compound; render_preview succeeds
+  for material, mesh, textured_mesh, and compound with nonempty sha256 and
+  preview.kind matching each entity.
+footnotes:
+  - "M8 — scene3d object model for PBD pod assembly"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-scene3d
+        path: "{workspace}/pbd-scene3d"
+        mode: both
+        author: pbd.artlead
+  - do:
+      open_project:
+        path: "{workspace}/pbd-scene3d"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      ensure_scene3d_kinds: {}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: includes, key: result.kinds, value: material}
+      - {kind: includes, key: result.kinds, value: mesh}
+      - {kind: includes, key: result.kinds, value: textured_mesh}
+      - {kind: includes, key: result.kinds, value: compound}
+  - do:
+      create_entity:
+        kind: texture
+        entity_id: tex-steel
+        name: Steel texture
+  - do:
+      ingest_bytes:
+        entity_id: tex-steel
+        state: still
+        path: "{assets_dir}/seed/steel.png"
+        role: tip
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      create_entity:
+        kind: texture
+        entity_id: tex-glow
+        name: Glow texture
+  - do:
+      ingest_bytes:
+        entity_id: tex-glow
+        state: still
+        path: "{assets_dir}/seed/glow.png"
+        role: tip
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      create_material:
+        entity_id: mat-steel
+        name: Steel
+        texture_entity_id: tex-steel
+        repeat: 28
+        shine: 0.35
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.kind, value: material}
+  - do:
+      create_material:
+        entity_id: mat-glow
+        name: Glow
+        texture_entity_id: tex-glow
+        glow: 0.85
+        repeat: 24
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      create_mesh:
+        entity_id: mesh-crate
+        name: Crate mesh
+        primitive: box
+        size: [20, 14, 12]
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.kind, value: mesh}
+  - do:
+      create_mesh:
+        entity_id: mesh-core
+        name: Core mesh
+        primitive: box
+        size: [10, 10, 16]
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      create_textured_mesh:
+        entity_id: obj-crate
+        name: Junk crate
+        mesh_id: mesh-crate
+        materials: {side: mat-steel, top: mat-steel, bottom: mat-steel}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.kind, value: textured_mesh}
+  - do:
+      create_textured_mesh:
+        entity_id: obj-core
+        name: Glow core
+        mesh_id: mesh-core
+        materials: {side: mat-glow, top: mat-glow, bottom: mat-glow}
+    expect:
+      - {kind: "true", key: result.ok}
+  - do:
+      create_compound:
+        entity_id: pod-cabin-props
+        name: Cabin props
+        children:
+          - entity_id: obj-crate
+            transform: {translate: [-14, 0, 0]}
+          - entity_id: obj-core
+            transform: {translate: [14, 0, 0]}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.kind, value: compound}
+  - do:
+      render_preview:
+        entity_id: mat-steel
+        size: 128
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.acquire, value: render_preview}
+      - {kind: equals, key: result.preview.kind, value: material}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      render_preview:
+        entity_id: mesh-crate
+        size: 256
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.preview.kind, value: mesh}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      render_preview:
+        entity_id: obj-crate
+        size: 256
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.preview.kind, value: textured_mesh}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      render_preview:
+        entity_id: pod-cabin-props
+        size: 256
+        run_id: pbd-pod-preview
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.preview.kind, value: compound}
+      - {kind: nonempty, key: result.sha256}
+      - {kind: gte, key: result.preview.tri_count, value: 12}
+  - do:
+      open_document:
+        entity_id: pod-cabin-props
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: equals, key: observe.document.kind, value: compound}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: compound}
+    - {kind: "true", key: observe.document_open}
+cleanup: []

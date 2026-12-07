@@ -1,0 +1,98 @@
+id: ga_m7_img2img
+suite: game_assets
+milestone: M7
+persona: pbd.artlead
+title: img2img is a distinct acquire — source raster → redrawn tip
+narrative: >
+  Pale Blue Dot face redraws are not text-to-image. PBD Art Lead binds a
+  rendered face as source, then runs img2img with denoise into the same
+  (or another) cell tip. The result depends_on the source digest; produce_cell
+  refuses source/mode=img2img so the two raster acquires stay separate.
+implementation: >
+  Product verbs: ingest_bytes (source), img2img, produce_cell (expect_error).
+  Template profile qwen-image-2512-lightning mode img2img with denoise default.
+validation: >
+  Source tip sha256 set; img2img tip differs from source; acquire=img2img;
+  mode img2img; source_digest recorded; denoise 0.45; produce_cell with
+  source rejected.
+footnotes:
+  - "M7 — img2img distinct from produce_cell (txt2img)"
+  - "PBD refs faces pattern"
+kind: user_story
+environment:
+  backend: mock
+  filesystem:
+    type: temp
+steps:
+  - do:
+      create_project:
+        name: pbd-img2img
+        path: "{workspace}/pbd-img2img"
+        mode: both
+        author: pbd.artlead
+  - do:
+      open_project:
+        path: "{workspace}/pbd-img2img"
+  - do:
+      declare_kinds:
+        kinds_path: "{assets_dir}/kinds.json"
+  - do:
+      load_gen_templates:
+        templates_path: "{assets_dir}/templates.json"
+    expect:
+      - {kind: equals, key: result.count, value: 1}
+      - {kind: includes, key: result.template_ids, value: face-redraw}
+  - do:
+      create_entity:
+        kind: match3-piece
+        entity_id: face-0-neutral
+        name: Face 0 Neutral
+        metadata: {recipe: face-0, gen_template: face-redraw, img2img_template: face-redraw}
+  - do:
+      ingest_bytes:
+        entity_id: face-0-neutral
+        state: still
+        path: "{assets_dir}/seed/face-render.png"
+        role: tip
+        run_id: pbd-face-run
+        provenance: {host: palebluedot, source: avatar_render}
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      produce_cell:
+        entity_id: face-0-neutral
+        state: still
+        template_id: face-redraw
+        params: {mode: img2img, source_image: should-fail}
+    expect_error: txt2img only
+  - do:
+      img2img:
+        entity_id: face-0-neutral
+        state: still
+        source_entity_id: face-0-neutral
+        source_state: still
+        template_id: face-redraw
+        denoise: 0.45
+        seed: 4242
+        run_id: pbd-face-run
+        backend: mock
+    expect:
+      - {kind: "true", key: result.ok}
+      - {kind: equals, key: result.acquire, value: img2img}
+      - {kind: equals, key: result.mode, value: img2img}
+      - {kind: equals, key: result.denoise, value: 0.45}
+      - {kind: nonempty, key: result.source_digest}
+      - {kind: nonempty, key: result.tip_sha256}
+      - {kind: nonempty, key: result.sha256}
+  - do:
+      open_document:
+        entity_id: face-0-neutral
+    expect:
+      - {kind: "true", key: observe.document_open}
+      - {kind: equals, key: observe.document.kind, value: match3-piece}
+complete:
+  expect:
+    - {kind: equals, key: observe.document.kind, value: match3-piece}
+    - {kind: "true", key: observe.document_open}
+cleanup: []

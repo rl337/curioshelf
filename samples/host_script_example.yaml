@@ -1,0 +1,20 @@
+# Example host script — same StudioDesk verbs as acceptance stories.
+# Run: python -m curioshelf.host.script samples/host_script_example.yaml --project /path/to/project
+#
+# Replace project: and create a real project first (create_project / open_project).
+
+id: host_script_example
+title: Minimal host YAML against Studio verbs
+steps:
+  - do:
+      ensure_scene3d_kinds: {}
+  - do:
+      create_mesh:
+        entity_id: mesh-demo
+        name: Demo box
+        primitive: box
+        size: [16, 12, 10]
+  - do:
+      render_preview:
+        entity_id: mesh-demo
+        size: 128
