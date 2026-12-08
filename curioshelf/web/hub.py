@@ -334,8 +334,10 @@ def create_hub_app(hub: Hub) -> FastAPI:
     app.state.hub = hub
 
     @app.get("/api/v1/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "service": "curioshelf-hub"}
+    def health() -> dict[str, object]:
+        from curioshelf.web import version
+
+        return version.health("curioshelf-hub", mode="hub", projects=len(hub.names()))
 
     @app.get("/api/v1/projects")
     def list_projects() -> dict:

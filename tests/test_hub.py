@@ -266,3 +266,40 @@ def test_migrate_single_project_layout(tmp_path):
     with pytest.raises(FileExistsError):
         migrate_single_project(db, files, "pbd")
     assert isinstance(tmp_path, Path)
+
+
+def test_health_reports_the_running_version(hub):
+    import json
+
+    from curioshelf import __version__
+
+    code, body = _call(hub["url"] + "/api/v1/health")  # no token needed
+    info = json.loads(body)
+    assert code == 200 and info["status"] == "ok" and info["mode"] == "hub"
+    assert (
+        info["version"] == __version__
+        and info["import_format"] == "curioshelf-import/1"
+    )
+    assert info["commit"] == "unknown" or len(info["commit"]) == 40
+    assert info["commit_short"] == info["commit"][:7] or info["commit"] == "unknown"
+    # a project's own health (through the hub) is the worker's, same commit
+    assert (
+        json.loads(
+            _call(hub["url"] + "/api/v1/projects/alpha/health", headers=_auth(hub))[1]
+        )["commit"]
+        == info["commit"]
+    )
+
+
+def test_commit_comes_from_the_environment(monkeypatch):
+    from curioshelf.web import version
+
+    monkeypatch.setenv("CURIOSHELF_COMMIT", "a" * 40)
+    version.commit.cache_clear()
+    try:
+        assert (
+            version.health("x")["commit"] == "a" * 40
+            and version.health("x")["commit_short"] == "aaaaaaa"
+        )
+    finally:
+        version.commit.cache_clear()

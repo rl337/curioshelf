@@ -37,6 +37,11 @@ RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
     && printf '#!/bin/sh\nif [ "${CURIOSHELF_MODE:-hub}" = single ]; then exec curioshelf-web issue-token --project "${CURIOSHELF_DATABASE:-/data/database}" --create "$@"; fi\nexec curioshelf-web issue-token --projects-root "${CURIOSHELF_DATABASE:-/data/database}" "$@"\n' > /usr/local/bin/curioshelf-token \
     && chmod 0755 /usr/local/bin/curioshelf-token
 
+# the commit this image was built from, reported by /api/v1/health:  docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
+ARG GIT_COMMIT=unknown
+ENV CURIOSHELF_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
 USER curioshelf
 VOLUME ["/data/database", "/data/files"]
 EXPOSE 8787

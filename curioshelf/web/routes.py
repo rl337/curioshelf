@@ -8,6 +8,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from curioshelf.models import ObjectSlice
+from curioshelf.web import version as web_version
 from curioshelf.web.schemas import (
     CmsLs,
     CmsMediaAdd,
@@ -37,8 +38,8 @@ def _ok(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @api.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": "curioshelf-web"}
+def health() -> dict[str, object]:
+    return web_version.health("curioshelf-web", mode="project")
 
 
 @api.get("/status")

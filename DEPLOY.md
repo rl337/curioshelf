@@ -116,6 +116,19 @@ For a private network where every client is yours, make the client certificate t
             -e CURIOSHELF_TLS_CLIENT_CA=/tls/ca.crt -e CURIOSHELF_TLS_ALLOW_CN=curioshelf-client \
             curioshelf
 
+## Verifying what is running
+
+`GET /api/v1/health` is public (no token; under mTLS it needs a client certificate) and reports the running build:
+
+```json
+{"status": "ok", "service": "curioshelf-hub", "mode": "hub", "projects": 2,
+ "version": "0.1.0", "commit": "<40-char sha>", "commit_short": "580eb6c",
+ "import_format": "curioshelf-import/1"}
+```
+
+Ops check: `curl --cacert ca.crt --cert curioshelf-client.pem https://192.168.1.111:8787/api/v1/health` and compare `commit` with the expected SHA (the commit pinned by the `tools/curioshelf` submodule). The image must be built with the commit baked in:
+`docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t curioshelf:dev .` (the build watcher's `docker-build` does this). Without it `commit` falls back to `git rev-parse` or `"unknown"`. The image also carries the label `org.opencontainers.image.revision`.
+
 ## systemd
 
     [Service]
