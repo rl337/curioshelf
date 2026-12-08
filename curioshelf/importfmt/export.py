@@ -17,7 +17,7 @@ import yaml
 from curioshelf.importfmt.records import SPEC
 from curioshelf.project_kinds import ProjectKinds, read_project_kinds
 
-_KNOWN_CELL = {"sha256", "measurement", "provenance"}
+_KNOWN_CELL = {"sha256", "measurement", "provenance", "changeset"}
 
 
 def export_records(

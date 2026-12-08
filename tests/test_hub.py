@@ -303,3 +303,20 @@ def test_commit_comes_from_the_environment(monkeypatch):
         )
     finally:
         version.commit.cache_clear()
+
+
+def test_change_set_principal_comes_through_the_hub(hub):
+    import json
+
+    stream = "spec: curioshelf-import/1\n---\nrecord: kind\nid: thing\nstates: [still]\n"
+    code, body = _call(
+        hub["url"] + "/api/v1/projects/alpha/import?origin=web-ui&kind=web-ui",
+        "POST",
+        stream.encode(),
+        {**_auth(hub), "Content-Type": "application/yaml", "X-Curioshelf-Principal": "spoofed"},
+    )
+    assert code == 200, body
+    csid = json.loads(body)["changeset"]
+    code, body = _call(hub["url"] + f"/api/v1/projects/alpha/changesets/{csid}", headers=_auth(hub))
+    entry = json.loads(body)
+    assert code == 200 and entry["origin"] == "web-ui" and entry["principal"] not in (None, "spoofed")

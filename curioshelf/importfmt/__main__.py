@@ -78,6 +78,19 @@ def main(argv: list[str] | None = None) -> int:
     pu.add_argument(
         "--dry-run", action="store_true", help="validate on the server; upload nothing"
     )
+    pu.add_argument(
+        "--origin",
+        help="what is making this change, recorded in the change set log (e.g. nightly-pipeline, submediant)",
+    )
+    pu.add_argument(
+        "--kind",
+        choices=["pipeline", "web-ui", "agent", "manual", "import"],
+        help="what sort of origin it is (default: import)",
+    )
+    pu.add_argument(
+        "--run-id", help="your own id for this run (a build number, a job id)"
+    )
+    pu.add_argument("--note", help="free text kept with the change set")
     pu.add_argument("-c", "--continue-on-error", action="store_true")
     pu.add_argument("--verify", action="store_true")
     ns = ap.parse_args(argv)
@@ -109,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
                 cafile=ns.cafile,
                 cert=ns.cert,
                 project=ns.project,
+                origin=ns.origin,
+                kind=ns.kind,
+                run_id=ns.run_id,
+                note=ns.note,
                 log=lambda m: print(m, file=sys.stderr),
             )
         except PushError as exc:

@@ -24,6 +24,7 @@ from curioshelf.host.tokens import DefaultTokenService
 
 PREFIX = "/api/v1"
 PUBLIC = {"/health"}
+PRINCIPAL_HEADER = b"x-curioshelf-principal"
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 TOOL_PATHS = {"/tools/execute"}
 # routes that take a path on the server's own disk
@@ -73,14 +74,23 @@ class AuthMiddleware:
         if scope["type"] != "http" or not scope["path"].startswith(PREFIX):
             return await self.app(scope, receive, send)
         rel = scope["path"][len(PREFIX) :].rstrip("/") or "/"
-        denied = self._check(rel, scope["method"], scope.get("headers") or [])
+        headers = scope.get("headers") or []
+        denied, who = self._check(rel, scope["method"], headers)
         if denied is not None:
             return await denied(scope, receive, send)
+        # the principal is ours to state: drop any the client sent, add the authenticated one (workers behind the hub
+        # trust it because only the hub can reach their socket)
+        # (with no token auth here this is a hub worker or an open server: leave the header as it came)
+        if self.config.token_auth:
+            keep = [(k, v) for k, v in headers if k.lower() != PRINCIPAL_HEADER]
+            if who:
+                keep.append((PRINCIPAL_HEADER, who.encode("utf-8")))
+            scope["headers"] = keep
         await self.app(scope, receive, send)
 
     def _check(
         self, rel: str, method: str, headers: list[tuple[bytes, bytes]]
-    ) -> JSONResponse | None:
+    ) -> tuple[JSONResponse | None, str | None]:
         name = None
         inner = rel  # the path as the project's own API sees it
         if self.config.projects_root is not None:
@@ -88,18 +98,24 @@ class AuthMiddleware:
             if m:
                 name, inner = m.group(1), m.group(2) or "/"
         if self.config.locked and inner in PATH_ROUTES:
-            return _deny(
-                403,
-                "this server serves fixed projects; this route takes a path on the server and is disabled",
+            return (
+                _deny(
+                    403,
+                    "this server serves fixed projects; this route takes a path on the server and is disabled",
+                ),
+                None,
             )
         if not self.config.token_auth or rel in PUBLIC:
-            return None
+            return None, None
         auth = self._authenticate(headers, self.config.token_roots(name))
         if auth is None:
-            return _deny(
-                401,
-                "a valid bearer token is required",
-                {"WWW-Authenticate": 'Bearer realm="curioshelf"'},
+            return (
+                _deny(
+                    401,
+                    "a valid bearer token is required",
+                    {"WWW-Authenticate": 'Bearer realm="curioshelf"'},
+                ),
+                None,
             )
         need = (
             "tools"
@@ -109,8 +125,8 @@ class AuthMiddleware:
             else None
         )
         if need and need not in auth["scopes"]:
-            return _deny(403, f"this token lacks the {need!r} scope")
-        return None
+            return _deny(403, f"this token lacks the {need!r} scope"), None
+        return None, auth.get("principal")
 
     def _authenticate(
         self, headers: list[tuple[bytes, bytes]], roots: list[Path]

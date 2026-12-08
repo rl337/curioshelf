@@ -116,6 +116,16 @@ For a private network where every client is yours, make the client certificate t
             -e CURIOSHELF_TLS_CLIENT_CA=/tls/ca.crt -e CURIOSHELF_TLS_ALLOW_CN=curioshelf-client \
             curioshelf
 
+## Change sets (who made a change)
+
+Every import that commits becomes a **change set**: a server-assigned id (`cs-20261208-091500-ab12cd`), an origin, the authenticated principal (from the token), the time, the counts, and the list of records that actually changed. They are kept in an append-only log (`<project>/config/changesets.jsonl`), and every cell an import creates or changes carries `changeset: <id>` (a cell an import leaves alone keeps the id of the change set that last touched it; the stamp is not part of the exported stream). Dry runs record nothing. A push that changes nothing still gets a change set, with no changes.
+
+Say where a change came from with `push --origin NAME --kind pipeline|web-ui|agent|manual|import --run-id YOUR-ID --note TEXT` (or the same as query parameters on `POST /import`, or an `origin: {name, kind, run_id, note}` mapping in the stream header). The origin is a free label (`nightly-pipeline`, `submediant`); `run_id` is the caller's own name for the run (a build number); both are limited to letters, digits and `space _ . : / @ + -`. The principal cannot be claimed by the client.
+
+- `GET /api/v1/changesets?origin=&kind=&run_id=&principal=&limit=` newest first, without the change list
+- `GET /api/v1/changesets/<id>` the full entry
+- On a hub: `/api/v1/projects/<name>/changesets...`
+
 ## Verifying what is running
 
 `GET /api/v1/health` is public (no token; under mTLS it needs a client certificate) and reports the running build:

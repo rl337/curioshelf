@@ -38,6 +38,7 @@ _CELL_RESERVED = {
     "sha256",
     "media",
     "provenance",
+    "changeset",
 }
 _ENTITY_RESERVED = {"id", "kind", "name", "status", "metadata", "links"}
 
@@ -51,8 +52,14 @@ class Report:
     errors: list[Problem] = field(default_factory=list)
     warnings: list[Problem] = field(default_factory=list)
     missing_digests: list[dict[str, str]] = field(default_factory=list)
+    changeset: str | None = None
+    changes: list[dict[str, str]] = field(
+        default_factory=list
+    )  # what moved, not what stayed the same
 
-    def bump(self, rtype: str, what: str) -> None:
+    def bump(self, rtype: str, what: str, key: str | None = None) -> None:
+        if key is not None and what != "unchanged":
+            self.changes.append({"record": rtype, "key": key, "change": what})
         row = self.counts.setdefault(
             rtype, {"created": 0, "updated": 0, "unchanged": 0, "deleted": 0}
         )
@@ -67,6 +74,8 @@ class Report:
             "errors": [str(e) for e in self.errors],
             "warnings": [str(w) for w in self.warnings],
             "missing_digests": self.missing_digests,
+            "changeset": self.changeset,
+            "changes": self.changes,
         }
 
 
@@ -81,6 +90,7 @@ def import_stream(
     allow_files: bool = True,
     kinds: ProjectKinds | None = None,
     save: Callable[[ProjectKinds], None] | None = None,
+    changeset: str | None = None,
 ) -> Report:
     """Import ``source`` (YAML text or file object) into the project at ``project_root``.
 
@@ -93,11 +103,17 @@ def import_stream(
     (it is copied, never mutated) and a ``save`` callback that adopts and persists the
     result, so the import is not later overwritten by the server's own state.  Without
     them the project is read from, and written back to, ``project_root``.
+
+    ``changeset`` is the id of the change set this import becomes; every cell it creates or changes is stamped with it
+    (cells it leaves alone keep the stamp of the change set that last touched them).
     """
     project_root = Path(project_root)
     stream = parse_stream(source)
     report = Report(
-        dry_run=dry_run, errors=list(stream.errors), warnings=list(stream.warnings)
+        dry_run=dry_run,
+        errors=list(stream.errors),
+        warnings=list(stream.warnings),
+        changeset=changeset,
     )
     if stream.errors and not stream.header:
         report.ok = False
@@ -118,6 +134,7 @@ def import_stream(
         verify,
         dry_run,
         allow_files,
+        changeset,
     )
 
     phases = [("delete", t) for t in ("cell", "entity", "kind")] + [
@@ -145,7 +162,9 @@ class _Applier:
         verify: bool,
         dry: bool,
         allow_files: bool,
+        changeset: str | None = None,
     ):
+        self.changeset = changeset
         self.kinds, self.cas, self.base = kinds, cas, base
         self.report, self.verify, self.dry, self.allow_files = (
             report,
@@ -171,7 +190,7 @@ class _Applier:
             if users:
                 return self.fail(rec, f"cannot delete: used by entities {users[:5]}")
             del self.kinds.templates[kid]
-            return self.report.bump("kind", "deleted")
+            return self.report.bump("kind", "deleted", kid)
         states = [
             s if isinstance(s, dict) else {"name": s}
             for s in rec.data.get("states", [])
@@ -189,6 +208,7 @@ class _Applier:
         self.report.bump(
             "kind",
             _change(before and before.to_dict(), self.kinds.templates[kid].to_dict()),
+            kid,
         )
 
     # -- entities ------------------------------------------------------
@@ -199,7 +219,7 @@ class _Applier:
             if before is None:
                 return self.fail(rec, "cannot delete: no such entity")
             del self.kinds.entities[eid]
-            return self.report.bump("entity", "deleted")
+            return self.report.bump("entity", "deleted", eid)
         d = rec.data
         if d["kind"] not in self.kinds.templates:
             return self.fail(rec, f"unknown kind {d['kind']!r} (declare a kind record)")
@@ -225,7 +245,9 @@ class _Applier:
             states=states,
         )
         self.kinds.entities[eid] = ent
-        self.report.bump("entity", _change(before and before.to_dict(), ent.to_dict()))
+        self.report.bump(
+            "entity", _change(before and before.to_dict(), ent.to_dict()), eid
+        )
 
     # -- cells ---------------------------------------------------------
     def _cell(self, rec: Record) -> None:
@@ -239,7 +261,7 @@ class _Applier:
             if not before:
                 return self.fail(rec, "cannot delete: no such cell")
             ent.states[state] = None
-            return self.report.bump("cell", "deleted")
+            return self.report.bump("cell", "deleted", f"{d['entity']}/{state}")
         digest = self._blob(rec)
         if digest is None:
             return
@@ -249,8 +271,13 @@ class _Applier:
         if d.get("provenance"):
             cell["provenance"] = d["provenance"]
         cell.update({k: v for k, v in d.items() if k not in _CELL_RESERVED})
+        what = _change(_unstamped(before), cell)
+        if what == "unchanged":
+            cell = before  # keep the stamp of the change set that last touched it
+        elif self.changeset:
+            cell["changeset"] = self.changeset
         ent.states[state] = cell
-        self.report.bump("cell", _change(before, cell))
+        self.report.bump("cell", what, f"{d['entity']}/{state}")
 
     def _blob(self, rec: Record) -> str | None:
         d = rec.data
@@ -291,3 +318,7 @@ def _change(before: Any, after: Any) -> str:
     if not before:
         return "created"
     return "unchanged" if before == after else "updated"
+
+
+def _unstamped(cell: Any) -> Any:
+    return {k: v for k, v in cell.items() if k != "changeset"} if cell else cell

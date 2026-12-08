@@ -131,6 +131,10 @@ def push(
     cafile: Path | None = None,
     cert: Path | None = None,
     project: str | None = None,
+    origin: str | None = None,
+    kind: str | None = None,
+    run_id: str | None = None,
+    note: str | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, Any]:
     """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
@@ -180,6 +184,16 @@ def push(
         )
         if v
     )
+    for k, v in (
+        ("origin", origin),
+        ("kind", kind),
+        ("run_id", run_id),
+        ("note", note),
+    ):
+        if v:
+            query += (
+                "&" if query else ""
+            ) + f"{k}={urllib.parse.quote(str(v), safe='')}"
     _, raw = client.call(
         "POST",
         "/import" + (f"?{query}" if query else ""),

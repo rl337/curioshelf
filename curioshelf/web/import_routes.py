@@ -18,13 +18,15 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from curioshelf.assets.cas import FilesystemCas
+from curioshelf.importfmt import changesets as cs
 from curioshelf.importfmt import dump_stream, import_stream
 from curioshelf.web.session import get_session
 
@@ -85,6 +87,17 @@ async def import_records(
     verify: bool = Query(
         False, description="re-hash every blob a digest points at (slow)"
     ),
+    origin: Optional[str] = Query(
+        None,
+        description="what made this change, e.g. nightly-pipeline, web-ui, submediant",
+    ),
+    kind: Optional[str] = Query(
+        None, description="pipeline | web-ui | agent | manual | import"
+    ),
+    run_id: Optional[str] = Query(
+        None, description="the caller's own id for the run (a build number, a job id)"
+    ),
+    note: Optional[str] = Query(None, max_length=500),
 ) -> JSONResponse:
     """Apply a stream.  200 with the report when it is clean, 422 with the same report when it is not."""
     desk, root = _open()
@@ -92,6 +105,9 @@ async def import_records(
         text = (await _body(request, MAX_STREAM)).decode("utf-8")
     except UnicodeDecodeError as exc:
         raise HTTPException(400, f"stream is not UTF-8: {exc}") from exc
+
+    meta = _origin(request, text, origin, kind, run_id, note)
+    csid = None if dry_run else cs.new_id()
 
     def adopt(kinds: Any) -> None:
         desk.state.project_kinds = kinds
@@ -108,11 +124,100 @@ async def import_records(
                 allow_files=False,
                 kinds=desk.state.project_kinds,
                 save=adopt,
+                changeset=csid,
             )
-        return report.as_dict()
+            out = report.as_dict()
+            if report.committed and csid:
+                _record(root, csid, meta, text, report)
+            else:
+                out["changeset"] = None
+        return out
 
     out = await run_in_threadpool(run)
     return JSONResponse(out, status_code=200 if out["ok"] else 422)
+
+
+def _origin(
+    request: Request,
+    text: str,
+    origin: str | None,
+    kind: str | None,
+    run_id: str | None,
+    note: str | None,
+) -> dict[str, Any]:
+    """Origin from the query, else from an ``origin:`` mapping in the stream header, else "unspecified"."""
+    head: dict[str, Any] = {}
+    try:
+        import yaml
+
+        first = next(iter(yaml.safe_load_all(text)), None)
+        if isinstance(first, dict) and isinstance(first.get("origin"), dict):
+            head = first["origin"]
+    except Exception:  # noqa: BLE001 - the importer reports a bad stream; here it only means "no header origin"
+        pass
+    meta = {
+        "origin": origin or head.get("name") or "unspecified",
+        "kind": kind or head.get("kind") or "import",
+        "run_id": run_id or head.get("run_id"),
+        "note": note or head.get("note"),
+    }
+    if not cs.valid_label(str(meta["origin"])):
+        raise HTTPException(
+            400,
+            "origin must be 1-128 characters: letters, digits, space and _ . : / @ + -",
+        )
+    if meta["kind"] not in cs.KINDS:
+        raise HTTPException(400, f"kind must be one of {list(cs.KINDS)}")
+    if meta["run_id"] is not None and not cs.valid_label(str(meta["run_id"])):
+        raise HTTPException(
+            400,
+            "run_id must be 1-128 characters: letters, digits, space and _ . : / @ + -",
+        )
+    who = request.headers.get("x-curioshelf-principal")
+    meta["principal"] = who or None
+    meta["client"] = request.client.host if request.client else None
+    return meta
+
+
+def _record(
+    root: Path, csid: str, meta: dict[str, Any], text: str, report: Any
+) -> None:
+    entry = {
+        "id": csid,
+        "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        **meta,
+        "stream_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "counts": report.counts,
+        "errors": len(report.errors),
+        "changes": report.changes[: cs.MAX_CHANGES],
+        "changes_truncated": len(report.changes) > cs.MAX_CHANGES,
+    }
+    cs.ChangeSetLog(root).append(entry)
+
+
+@router.get("/changesets")
+def list_changesets(
+    origin: Optional[str] = None,
+    kind: Optional[str] = None,
+    run_id: Optional[str] = None,
+    principal: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=1000),
+) -> dict[str, Any]:
+    """Newest first; filter by origin, kind, run_id or principal."""
+    _, root = _open()
+    rows = cs.ChangeSetLog(root).list(
+        origin=origin, kind=kind, run_id=run_id, principal=principal, limit=limit
+    )
+    return {"changesets": rows}
+
+
+@router.get("/changesets/{changeset}")
+def get_changeset(changeset: str) -> dict[str, Any]:
+    _, root = _open()
+    entry = cs.ChangeSetLog(root).get(changeset)
+    if entry is None:
+        raise HTTPException(404, "no such change set")
+    return entry
 
 
 @router.get("/export")
