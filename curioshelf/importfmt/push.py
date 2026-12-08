@@ -50,8 +50,12 @@ class Client:
         timeout: float = 600.0,
         cafile: Path | None = None,
         cert: Path | None = None,
+        project: str | None = None,
     ) -> None:
-        self.base = url.rstrip("/") + "/api/v1"
+        # a multi-project server keeps each project under /api/v1/projects/<name>
+        self.base = (
+            url.rstrip("/") + "/api/v1" + (f"/projects/{project}" if project else "")
+        )
         self.token, self.timeout = token, timeout
         # https is always verified: against the system CAs, or against ``cafile`` (e.g. a self-signed server certificate)
         self.context = ssl.create_default_context(
@@ -126,6 +130,7 @@ def push(
     verify: bool = False,
     cafile: Path | None = None,
     cert: Path | None = None,
+    project: str | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, Any]:
     """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
@@ -155,7 +160,7 @@ def push(
     for p in local.values():
         by_digest.setdefault(_sha256(p), p)
 
-    client = Client(url, token, cafile=cafile, cert=cert)
+    client = Client(url, token, cafile=cafile, cert=cert, project=project)
     uploaded = 0
     if not dry_run:
         for dg in client.missing(sorted(by_digest)):

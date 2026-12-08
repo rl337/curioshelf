@@ -28,7 +28,16 @@ def issue_token(argv: list[str]) -> None:
     from curioshelf.host.tokens import DefaultTokenService
 
     p = argparse.ArgumentParser(prog="curioshelf-web issue-token")
-    p.add_argument("--project", required=True, type=Path)
+    p.add_argument(
+        "--project",
+        type=Path,
+        help="project folder (with --projects-root: the project's name; omit for a hub-wide admin token)",
+    )
+    p.add_argument(
+        "--projects-root",
+        type=Path,
+        help="a multi-project server's folder: without --project the token is an admin token valid for every project",
+    )
     p.add_argument("--principal", default="agent", choices=["agent", "ci"])
     p.add_argument(
         "--scopes",
@@ -46,14 +55,30 @@ def issue_token(argv: list[str]) -> None:
         help="write the token here (mode 600); default: print once on stdout",
     )
     args = p.parse_args(argv)
-    if args.create and not (args.project / "curioshelf.json").is_file():
-        from curioshelf.web.app import _open_fixed_project
+    if args.projects_root:
+        from curioshelf.web.hub import hub_root, valid_name
 
-        _open_fixed_project(args.project.resolve(), True)
-    if not (args.project / "curioshelf.json").is_file():
-        raise SystemExit(f"{args.project} is not a CurioShelf project")
+        if args.project is None:
+            root = hub_root(args.projects_root)
+            (root / "config").mkdir(parents=True, exist_ok=True)
+        else:
+            if not valid_name(str(args.project)):
+                raise SystemExit(f"bad project name {str(args.project)!r}")
+            root = args.projects_root / args.project
+            if not (root / "curioshelf.json").is_file():
+                raise SystemExit(f"no project {args.project} in {args.projects_root}")
+    elif args.project is None:
+        raise SystemExit("--project (or --projects-root) is required")
+    else:
+        root = args.project
+        if args.create and not (root / "curioshelf.json").is_file():
+            from curioshelf.web.app import _open_fixed_project
+
+            _open_fixed_project(root.resolve(), True)
+        if not (root / "curioshelf.json").is_file():
+            raise SystemExit(f"{root} is not a CurioShelf project")
     res = DefaultTokenService().issue(
-        project_root=args.project,
+        project_root=root,
         principal=args.principal,
         scopes=[s for s in args.scopes.split(",") if s],
     )
@@ -69,6 +94,31 @@ def issue_token(argv: list[str]) -> None:
         print(f"token for {args.principal} written to {args.out}", file=sys.stderr)
     else:
         print(token)
+
+
+def migrate_layout(argv: list[str]) -> None:
+    """Turn a one-project data layout into the multi-project one (see hub.migrate_single_project)."""
+    from curioshelf.web.hub import migrate_single_project
+
+    p = argparse.ArgumentParser(prog="curioshelf-web migrate-layout")
+    p.add_argument(
+        "--db",
+        required=True,
+        type=Path,
+        help="folder holding the single project (becomes the projects root)",
+    )
+    p.add_argument(
+        "--files", type=Path, help="folder holding its blobs (becomes the files root)"
+    )
+    p.add_argument("--name", required=True, help="name the project gets")
+    args = p.parse_args(argv)
+    if migrate_single_project(args.db, args.files, args.name):
+        print(
+            f"migrated {args.db} into {args.db / args.name}"
+            + (f" and {args.files} into {args.files / args.name}" if args.files else "")
+        )
+    else:
+        print("nothing to migrate")
 
 
 def _tls(args: argparse.Namespace):
@@ -87,14 +137,17 @@ def _tls(args: argparse.Namespace):
             args.tls_cert, args.tls_key, fingerprint(args.tls_cert.read_bytes())
         )
     if args.tls_self_signed:
-        if not args.project:
+        home = args.project or (
+            args.projects_root / ".hub" if args.projects_root else None
+        )
+        if not home:
             raise SystemExit(
-                "--tls-self-signed needs --project (the certificate is kept inside it)"
+                "--tls-self-signed needs --project or --projects-root (the certificate is kept inside it)"
             )
         from curioshelf.web.tls import ensure_self_signed
 
         names = [n for item in (args.tls_name or []) for n in item.split(",") if n]
-        out = ensure_self_signed(args.project / "config" / "tls", names or None)
+        out = ensure_self_signed(home / "config" / "tls", names or None)
         verb = "generated" if out.generated else "using"
         print(
             f"TLS: {verb} self-signed certificate {out.cert}\n"
@@ -110,6 +163,8 @@ def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "issue-token":
         return issue_token(argv[1:])
+    if argv and argv[0] == "migrate-layout":
+        return migrate_layout(argv[1:])
 
     parser = argparse.ArgumentParser(description="CurioShelf web UI (REST + JS)")
     parser.add_argument("--host", default="127.0.0.1")
@@ -122,6 +177,27 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--create", action="store_true", help="create --project if it does not exist"
+    )
+    parser.add_argument(
+        "--projects-root",
+        type=Path,
+        help="serve many projects, one per subfolder, at /api/v1/projects/<name>/... (each in its own worker process)",
+    )
+    parser.add_argument(
+        "--files-root",
+        type=Path,
+        help="with --projects-root: keep each project's blob store in <files-root>/<name> (e.g. on a big volume)",
+    )
+    parser.add_argument(
+        "--idle-minutes",
+        type=float,
+        default=None,
+        help="with --projects-root: stop a project's worker after this long without requests (default 30)",
+    )
+    parser.add_argument(
+        "--uds",
+        type=Path,
+        help="listen on a unix socket instead of a port (used by the hub for its workers)",
     )
     parser.add_argument(
         "--auth",
@@ -163,15 +239,19 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     auth = args.auth or (
-        "token" if args.project and not _loopback(args.host) else "none"
+        "token"
+        if (args.project or args.projects_root) and not _loopback(args.host)
+        else "none"
     )
     if auth == "none" and not _loopback(args.host):
         raise SystemExit(
             f"refusing to listen on {args.host} without authentication; use --auth token (with --project) "
             "or bind 127.0.0.1 behind an authenticating proxy"
         )
-    if auth in ("token", "mtls") and not args.project:
-        raise SystemExit(f"--auth {auth} needs --project")
+    if args.project and args.projects_root:
+        raise SystemExit("use either --project or --projects-root")
+    if auth in ("token", "mtls") and not (args.project or args.projects_root):
+        raise SystemExit(f"--auth {auth} needs --project or --projects-root")
     cns = [
         c for item in (args.tls_allow_cn or []) for c in item.split(",") if c.strip()
     ]
@@ -215,6 +295,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.project:
         os.environ["CURIOSHELF_PROJECT"] = str(args.project)
         os.environ["CURIOSHELF_CREATE"] = "1" if args.create else "0"
+    if args.projects_root:
+        os.environ["CURIOSHELF_PROJECTS_ROOT"] = str(args.projects_root)
+        if args.files_root:
+            os.environ["CURIOSHELF_FILES_ROOT"] = str(args.files_root)
+        if args.idle_minutes is not None:
+            os.environ["CURIOSHELF_IDLE_MINUTES"] = str(args.idle_minutes)
 
     tls_kwargs: dict = {}
     if args.tls_client_ca:
@@ -233,11 +319,13 @@ def main(argv: list[str] | None = None) -> None:
             file=sys.stderr,
         )
 
+    where: dict = (
+        {"uds": str(args.uds)} if args.uds else {"host": args.host, "port": args.port}
+    )
     uvicorn.run(
         "curioshelf.web.app:create_app",
         factory=True,
-        host=args.host,
-        port=args.port,
+        **where,
         reload=args.reload,
         ssl_certfile=str(tls.cert) if tls else None,
         ssl_keyfile=str(tls.key) if tls else None,

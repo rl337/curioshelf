@@ -1,6 +1,12 @@
 /** Thin fetch wrapper for /api/v1 — shared by UI and easy to call from agents. */
 
-const BASE = "/api/v1";
+// A multi-project server serves each project under /api/v1/projects/<name>; the UI picks one with ?project=<name>
+// (the hub's chooser links to it). The hub itself serves a project chooser at / when no project is given.
+function chosenProject() {
+  return new URLSearchParams(window.location.search).get("project") || "";
+}
+const PROJECT = chosenProject();
+const BASE = PROJECT ? `/api/v1/projects/${encodeURIComponent(PROJECT)}` : "/api/v1";
 
 const TOKEN_KEY = "curioshelf.token";
 

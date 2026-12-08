@@ -34,7 +34,7 @@ RUN --mount=type=secret,id=ca,required=false \
 
 COPY docker-entrypoint.sh docker-healthcheck.py /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
-    && printf '#!/bin/sh\nexec curioshelf-web issue-token --project /data/database --create "$@"\n' > /usr/local/bin/curioshelf-token \
+    && printf '#!/bin/sh\nif [ "${CURIOSHELF_MODE:-hub}" = single ]; then exec curioshelf-web issue-token --project /data/database --create "$@"; fi\nexec curioshelf-web issue-token --projects-root /data/database "$@"\n' > /usr/local/bin/curioshelf-token \
     && chmod 0755 /usr/local/bin/curioshelf-token
 
 USER curioshelf

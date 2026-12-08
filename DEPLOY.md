@@ -25,6 +25,27 @@ One server process serves one project: the web UI, the REST API, and the import 
 
 `/srv/curioshelf/pbd/media/cas` is the blob store; point it at the big filer (symlink or mount) before the first import.
 
+## Several projects (the hub)
+
+One server can host any number of independent projects.  CurioShelf keeps process-wide state, so each project runs in its
+own worker process (started on first use, stopped after 30 idle minutes, restarted if it dies), and the server in front of
+them is only a router:
+
+    curioshelf-web --projects-root /srv/curioshelf/projects --files-root /srv/curioshelf/files --auth token --tls-self-signed
+
+* Projects are folders under `--projects-root`; each project's blobs go to `<files-root>/<name>/` (so the big files can
+  sit on another volume).  Project names: lower-case letters, digits, `.`, `_`, `-`; they start with a letter or digit.
+* Every project API exists once per project at `/api/v1/projects/<name>/...` (import, export, blobs, the UI's endpoints).
+  `GET /api/v1/projects` lists projects, `POST /api/v1/projects {"name": "x"}` creates one.  Projects cannot see each other.
+* Browser: `/` is a project chooser, `/?project=<name>` opens that project's UI.
+* Workers listen on a private unix socket and take no paths from the network; only the hub is exposed.
+* Tokens: `issue-token --projects-root DIR` makes an **admin** token (valid for every project and for creating them);
+  `issue-token --projects-root DIR --project NAME` makes one that works only for that project.  With mutual TLS
+  (`--auth mtls`) the client certificate is the credential for everything.
+* `push STREAM --url URL --project NAME ...` loads a project.
+* Moving a one-project install into this layout: `curioshelf-web migrate-layout --db DIR --files FILES --name pale-blue-dot`
+  (renames only; refuses to overwrite).  The Docker image does this by itself on start.
+
 ## Docker
 
     docker build -t curioshelf .          # behind a TLS-intercepting proxy add: --secret id=ca,src=/path/ca-bundle.crt
@@ -35,8 +56,14 @@ One server process serves one project: the web UI, the REST API, and the import 
     docker exec curioshelf curioshelf-token > agent.token       # first run creates the project; extra flags: --principal ci --scopes export
     cp /srv/curioshelf/database/config/tls/server.crt .          # give this to clients
 
-* `/data/database` is the project: SQLite universes (`c23s/universes/*.sqlite`), the kind catalogue, tokens and config.  Small; back it up.
-* `/data/files` is the blob store (`media/cas` links to it).  Big; put it on the filer.
+* **Multi-project by default** (`CURIOSHELF_MODE=hub`): `/data/database/<name>/` is each project (SQLite universes, kind
+  catalogue, tokens, config; small, back it up) and `/data/files/<name>/` its blob store (big; put it on the filer).  The hub's
+  own admin tokens and TLS files are in `/data/database/.hub/`.  `CURIOSHELF_MODE=single` keeps the old layout (the project
+  is `/data/database` itself, blobs in `/data/files`).
+* **Upgrading a one-project install:** if `/data/database/curioshelf.json` exists, the entrypoint moves the project into
+  `/data/database/<CURIOSHELF_LEGACY_PROJECT, default pale-blue-dot>/` and its blobs into `/data/files/<same>/` before
+  starting.  Then `curl .../api/v1/projects/pale-blue-dot/export` shows the same data as before.
+* `docker exec curioshelf curioshelf-token` prints an admin token (not needed with mutual TLS).
 * The container runs as uid 10001, so the host folders must be writable by it (`chown 10001 ...`) or pass `--user $(id -u)`.
 * Refuses to start if a folder is not writable or if `media/cas` already holds blobs (move them into `/data/files` first).
 * Port 8787, token auth always on, healthcheck on `/api/v1/health`.

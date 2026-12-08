@@ -12,6 +12,7 @@ The API used to be open.  A server that is reachable from anywhere but its own m
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,10 +40,21 @@ PATH_ROUTES = {
 class ServerConfig:
     project: Path | None = None
     token_auth: bool = False
+    # hub mode: many projects below this folder; admin tokens live in <projects_root>/.hub
+    projects_root: Path | None = None
 
     @property
     def locked(self) -> bool:
-        return self.project is not None
+        return self.project is not None or self.projects_root is not None
+
+    def token_roots(self, name: str | None) -> list[Path]:
+        """Folders whose token files may authenticate a request: the hub's (admin, any project) and the project's own."""
+        if self.projects_root is not None:
+            roots = [self.projects_root / ".hub"]
+            if name and re.match(r"^[a-z0-9][a-z0-9._-]{0,62}$", name):
+                roots.append(self.projects_root / name)
+            return roots
+        return [self.project] if self.project is not None else []
 
 
 class AuthMiddleware:
@@ -69,14 +81,20 @@ class AuthMiddleware:
     def _check(
         self, rel: str, method: str, headers: list[tuple[bytes, bytes]]
     ) -> JSONResponse | None:
-        if self.config.locked and rel in PATH_ROUTES:
+        name = None
+        inner = rel  # the path as the project's own API sees it
+        if self.config.projects_root is not None:
+            m = re.match(r"^/projects/([^/]+)(/.*)?$", rel)
+            if m:
+                name, inner = m.group(1), m.group(2) or "/"
+        if self.config.locked and inner in PATH_ROUTES:
             return _deny(
                 403,
-                "this server serves one fixed project; this route takes a path on the server and is disabled",
+                "this server serves fixed projects; this route takes a path on the server and is disabled",
             )
         if not self.config.token_auth or rel in PUBLIC:
             return None
-        auth = self._authenticate(headers)
+        auth = self._authenticate(headers, self.config.token_roots(name))
         if auth is None:
             return _deny(
                 401,
@@ -85,7 +103,7 @@ class AuthMiddleware:
             )
         need = (
             "tools"
-            if rel in TOOL_PATHS
+            if inner in TOOL_PATHS
             else "project"
             if method not in READ_METHODS
             else None
@@ -95,23 +113,20 @@ class AuthMiddleware:
         return None
 
     def _authenticate(
-        self, headers: list[tuple[bytes, bytes]]
+        self, headers: list[tuple[bytes, bytes]], roots: list[Path]
     ) -> dict[str, Any] | None:
         raw = next(
             (v.decode("latin-1") for k, v in headers if k.lower() == b"authorization"),
             "",
         )
         scheme, _, token = raw.partition(" ")
-        if (
-            scheme.lower() != "bearer"
-            or not token.strip()
-            or self.config.project is None
-        ):
+        if scheme.lower() != "bearer" or not token.strip():
             return None
-        out = self.tokens.authenticate(
-            project_root=self.config.project, token=token.strip()
-        )
-        return out if out.get("ok") else None
+        for root in roots:
+            out = self.tokens.authenticate(project_root=root, token=token.strip())
+            if out.get("ok"):
+                return out
+        return None
 
 
 def _deny(

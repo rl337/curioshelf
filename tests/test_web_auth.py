@@ -102,7 +102,7 @@ def test_environment_configures_the_factory(tmp_path, monkeypatch):
 
 def test_token_auth_requires_a_project_and_existing_project_needs_create(tmp_path):
     reset_session()
-    with pytest.raises(SystemExit, match="fixed project"):
+    with pytest.raises(SystemExit, match="--project or --projects-root"):
         create_app(auth="token")
     with pytest.raises(SystemExit, match="--create"):
         create_app(tmp_path / "missing", auth="none")

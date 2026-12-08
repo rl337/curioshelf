@@ -1,26 +1,37 @@
 #!/bin/sh
-# The project lives in /data/database; its blob store (media/cas) is /data/files.
+# /data/database holds the projects (hub mode: one folder per project; single mode: the project itself);
+# /data/files holds the blob stores (hub mode: one folder per project; single mode: the project's media/cas).
+# CURIOSHELF_MODE=hub (default) | single
 set -eu
 DB=/data/database
 FILES=/data/files
+MODE="${CURIOSHELF_MODE:-hub}"
+case "$MODE" in hub|single) ;; *) echo "CURIOSHELF_MODE must be hub or single" >&2; exit 1 ;; esac
 
 for d in "$DB" "$FILES"; do
     [ -w "$d" ] || { echo "$d is not writable by uid $(id -u); chown it or run with --user" >&2; exit 1; }
 done
 
-mkdir -p "$DB/media"
-if [ -L "$DB/media/cas" ]; then
-    [ "$(readlink "$DB/media/cas")" = "$FILES" ] || { echo "$DB/media/cas points somewhere other than $FILES" >&2; exit 1; }
-elif [ -e "$DB/media/cas" ]; then
-    # an old project that kept blobs next to the database: refuse rather than hide them
-    if [ -n "$(ls -A "$DB/media/cas")" ]; then
-        echo "$DB/media/cas already holds blobs; move them into $FILES and remove it" >&2
-        exit 1
+if [ "$MODE" = hub ]; then
+    # a one-project layout from before multi-project hosting: move it into <name>/ (renames, so it is quick)
+    if [ -f "$DB/curioshelf.json" ]; then
+        curioshelf-web migrate-layout --db "$DB" --files "$FILES" --name "${CURIOSHELF_LEGACY_PROJECT:-pale-blue-dot}"
     fi
-    rmdir "$DB/media/cas"
-    ln -s "$FILES" "$DB/media/cas"
 else
-    ln -s "$FILES" "$DB/media/cas"
+    mkdir -p "$DB/media"
+    if [ -L "$DB/media/cas" ]; then
+        [ "$(readlink "$DB/media/cas")" = "$FILES" ] || { echo "$DB/media/cas points somewhere other than $FILES" >&2; exit 1; }
+    elif [ -e "$DB/media/cas" ]; then
+        # an old project that kept blobs next to the database: refuse rather than hide them
+        if [ -n "$(ls -A "$DB/media/cas")" ]; then
+            echo "$DB/media/cas already holds blobs; move them into $FILES and remove it" >&2
+            exit 1
+        fi
+        rmdir "$DB/media/cas"
+        ln -s "$FILES" "$DB/media/cas"
+    else
+        ln -s "$FILES" "$DB/media/cas"
+    fi
 fi
 
 if [ "${1:-}" = "serve" ]; then
@@ -28,7 +39,11 @@ if [ "${1:-}" = "serve" ]; then
     # auth: mtls when a client CA is configured (the certificate is the credential), else bearer tokens
     AUTH="${CURIOSHELF_AUTH:-token}"
     [ -z "${CURIOSHELF_TLS_CLIENT_CA:-}" ] || AUTH="${CURIOSHELF_AUTH:-mtls}"
-    set -- curioshelf-web --project "$DB" --create --auth "$AUTH" --host 0.0.0.0 --port 8787 "$@"
+    if [ "$MODE" = hub ]; then
+        set -- curioshelf-web --projects-root "$DB" --files-root "$FILES" --auth "$AUTH" --host 0.0.0.0 --port 8787 "$@"
+    else
+        set -- curioshelf-web --project "$DB" --create --auth "$AUTH" --host 0.0.0.0 --port 8787 "$@"
+    fi
     # CURIOSHELF_TLS: self-signed (default) | files (CURIOSHELF_TLS_CERT + CURIOSHELF_TLS_KEY) | off (a proxy terminates TLS)
     case "${CURIOSHELF_TLS:-self-signed}" in
         self-signed)

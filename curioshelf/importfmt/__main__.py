@@ -67,6 +67,10 @@ def main(argv: list[str] | None = None) -> int:
         help="PEM certificate to trust for https (the server's own, if self-signed)",
     )
     pu.add_argument(
+        "--project",
+        help="project name on a multi-project server (the URL is then .../api/v1/projects/NAME)",
+    )
+    pu.add_argument(
         "--cert",
         type=Path,
         help="PEM with your client certificate then its private key, for servers that require one (mutual TLS)",
@@ -104,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
                 verify=ns.verify,
                 cafile=ns.cafile,
                 cert=ns.cert,
+                project=ns.project,
                 log=lambda m: print(m, file=sys.stderr),
             )
         except PushError as exc:

@@ -37,22 +37,48 @@ def create_app(
     *,
     create: bool | None = None,
     auth: str | None = None,
+    projects_root: str | Path | None = None,
+    files_root: str | Path | None = None,
+    idle_minutes: float | None = None,
 ) -> FastAPI:
     """Build the app.  With ``project`` (or ``CURIOSHELF_PROJECT``) the server is fixed to that project;
     ``auth`` (or ``CURIOSHELF_AUTH``) is ``none``, ``token`` or ``mtls`` (client certificate, enforced per connection)."""
     project = project or os.environ.get("CURIOSHELF_PROJECT") or None
+    projects_root = projects_root or os.environ.get("CURIOSHELF_PROJECTS_ROOT") or None
+    files_root = files_root or os.environ.get("CURIOSHELF_FILES_ROOT") or None
+    if projects_root and project:
+        raise SystemExit("use either a fixed project or a projects root, not both")
     if create is None:
         create = os.environ.get("CURIOSHELF_CREATE") == "1"
     auth = (auth or os.environ.get("CURIOSHELF_AUTH") or "none").lower()
     if auth not in {"none", "token", "mtls"}:
         raise SystemExit(f"unknown auth mode {auth!r} (none|token|mtls)")
-    if auth in ("token", "mtls") and not project:
-        raise SystemExit(f"{auth} auth needs a fixed project (--project)")
+    if auth in ("token", "mtls") and not (project or projects_root):
+        raise SystemExit(f"{auth} auth needs --project or --projects-root")
     if auth == "mtls" and not os.environ.get("CURIOSHELF_TLS_ALLOW_CN"):
         # mtls is enforced by the connection guard that curioshelf-web installs; never run it unguarded
         raise SystemExit(
             "mtls auth must be started through curioshelf-web (--tls-client-ca, --tls-allow-cn)"
         )
+    if projects_root:
+        from curioshelf.web.hub import Hub, create_hub_app
+
+        idle = (
+            idle_minutes
+            if idle_minutes is not None
+            else float(os.environ.get("CURIOSHELF_IDLE_MINUTES", "30"))
+        )
+        hub = Hub(
+            Path(projects_root), Path(files_root) if files_root else None, idle * 60
+        )
+        app = create_hub_app(hub)
+        app.add_middleware(
+            AuthMiddleware,
+            config=ServerConfig(
+                token_auth=auth == "token", projects_root=hub.projects_root
+            ),
+        )
+        return app
     config = ServerConfig(
         project=Path(project).resolve() if project else None, token_auth=auth == "token"
     )
