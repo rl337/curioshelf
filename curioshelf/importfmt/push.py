@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import ssl
 import urllib.error
@@ -48,6 +49,7 @@ class Client:
         token: str | None = None,
         timeout: float = 600.0,
         cafile: Path | None = None,
+        cert: Path | None = None,
     ) -> None:
         self.base = url.rstrip("/") + "/api/v1"
         self.token, self.timeout = token, timeout
@@ -55,6 +57,8 @@ class Client:
         self.context = ssl.create_default_context(
             cafile=str(cafile) if cafile else None
         )
+        if cert:  # PEM holding the certificate, then its private key (or just the certificate, with the key alongside)
+            self.context.load_cert_chain(str(cert))
         if token and self.base.startswith("http://") and not _local(self.base):
             raise PushError(
                 "refusing to send a bearer token over plain http to a remote host; use an https URL"
@@ -90,6 +94,12 @@ class Client:
             if isinstance(e.reason, ssl.SSLCertVerificationError):
                 hint = " (pass --cafile with the server's certificate if it is self-signed)"
             raise PushError(f"{method} {path}: {e.reason}{hint}") from None
+        except (http.client.HTTPException, ConnectionError) as e:
+            # e.g. a server that requires a client certificate closes the connection when we have none that it accepts
+            raise PushError(
+                f"{method} {path}: connection closed by the server ({type(e).__name__}); "
+                "if it requires a client certificate, pass --cert (and --cafile)"
+            ) from None
 
     def missing(self, digests: list[str]) -> list[str]:
         out: list[str] = []
@@ -115,6 +125,7 @@ def push(
     continue_on_error: bool = False,
     verify: bool = False,
     cafile: Path | None = None,
+    cert: Path | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, Any]:
     """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
@@ -144,7 +155,7 @@ def push(
     for p in local.values():
         by_digest.setdefault(_sha256(p), p)
 
-    client = Client(url, token, cafile=cafile)
+    client = Client(url, token, cafile=cafile, cert=cert)
     uploaded = 0
     if not dry_run:
         for dg in client.missing(sorted(by_digest)):

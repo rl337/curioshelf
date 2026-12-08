@@ -1,8 +1,18 @@
 """Container healthcheck: ask the server on loopback (https first, then http); the certificate is not verified here."""
 
+import os
+import socket
 import ssl
 import sys
 import urllib.request
+
+if os.environ.get("CURIOSHELF_TLS_CLIENT_CA"):
+    # the server demands a client certificate, so an https probe would be refused: check that the port accepts connections
+    try:
+        socket.create_connection(("127.0.0.1", 8787), timeout=4).close()
+        sys.exit(0)
+    except OSError:
+        sys.exit(1)
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False

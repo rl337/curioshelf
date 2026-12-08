@@ -67,6 +67,11 @@ def main(argv: list[str] | None = None) -> int:
         help="PEM certificate to trust for https (the server's own, if self-signed)",
     )
     pu.add_argument(
+        "--cert",
+        type=Path,
+        help="PEM with your client certificate then its private key, for servers that require one (mutual TLS)",
+    )
+    pu.add_argument(
         "--dry-run", action="store_true", help="validate on the server; upload nothing"
     )
     pu.add_argument("-c", "--continue-on-error", action="store_true")
@@ -98,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue_on_error=ns.continue_on_error,
                 verify=ns.verify,
                 cafile=ns.cafile,
+                cert=ns.cert,
                 log=lambda m: print(m, file=sys.stderr),
             )
         except PushError as exc:

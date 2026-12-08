@@ -39,16 +39,19 @@ def create_app(
     auth: str | None = None,
 ) -> FastAPI:
     """Build the app.  With ``project`` (or ``CURIOSHELF_PROJECT``) the server is fixed to that project;
-    ``auth`` (or ``CURIOSHELF_AUTH``) is ``none`` or ``token``."""
+    ``auth`` (or ``CURIOSHELF_AUTH``) is ``none``, ``token`` or ``mtls`` (client certificate, enforced per connection)."""
     project = project or os.environ.get("CURIOSHELF_PROJECT") or None
     if create is None:
         create = os.environ.get("CURIOSHELF_CREATE") == "1"
     auth = (auth or os.environ.get("CURIOSHELF_AUTH") or "none").lower()
-    if auth not in {"none", "token"}:
-        raise SystemExit(f"unknown auth mode {auth!r} (none|token)")
-    if auth == "token" and not project:
+    if auth not in {"none", "token", "mtls"}:
+        raise SystemExit(f"unknown auth mode {auth!r} (none|token|mtls)")
+    if auth in ("token", "mtls") and not project:
+        raise SystemExit(f"{auth} auth needs a fixed project (--project)")
+    if auth == "mtls" and not os.environ.get("CURIOSHELF_TLS_ALLOW_CN"):
+        # mtls is enforced by the connection guard that curioshelf-web installs; never run it unguarded
         raise SystemExit(
-            "token auth needs a fixed project (--project): tokens belong to a project"
+            "mtls auth must be started through curioshelf-web (--tls-client-ca, --tls-allow-cn)"
         )
     config = ServerConfig(
         project=Path(project).resolve() if project else None, token_auth=auth == "token"

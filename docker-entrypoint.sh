@@ -25,7 +25,10 @@ fi
 
 if [ "${1:-}" = "serve" ]; then
     shift
-    set -- curioshelf-web --project "$DB" --create --auth token --host 0.0.0.0 --port 8787 "$@"
+    # auth: mtls when a client CA is configured (the certificate is the credential), else bearer tokens
+    AUTH="${CURIOSHELF_AUTH:-token}"
+    [ -z "${CURIOSHELF_TLS_CLIENT_CA:-}" ] || AUTH="${CURIOSHELF_AUTH:-mtls}"
+    set -- curioshelf-web --project "$DB" --create --auth "$AUTH" --host 0.0.0.0 --port 8787 "$@"
     # CURIOSHELF_TLS: self-signed (default) | files (CURIOSHELF_TLS_CERT + CURIOSHELF_TLS_KEY) | off (a proxy terminates TLS)
     case "${CURIOSHELF_TLS:-self-signed}" in
         self-signed)
@@ -41,5 +44,10 @@ if [ "${1:-}" = "serve" ]; then
         off) set -- "$@" --insecure-http ;;
         *) echo "CURIOSHELF_TLS must be self-signed, files or off" >&2; exit 1 ;;
     esac
+    if [ -n "${CURIOSHELF_TLS_CLIENT_CA:-}" ]; then
+        # mutual TLS: clients must present a certificate signed by this CA whose common name is on the list
+        : "${CURIOSHELF_TLS_ALLOW_CN:?CURIOSHELF_TLS_CLIENT_CA needs CURIOSHELF_TLS_ALLOW_CN (comma separated common names)}"
+        set -- "$@" --tls-client-ca "$CURIOSHELF_TLS_CLIENT_CA" --tls-allow-cn "$CURIOSHELF_TLS_ALLOW_CN"
+    fi
 fi
 exec "$@"

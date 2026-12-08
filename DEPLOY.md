@@ -62,6 +62,31 @@ Tokens are bearer secrets, so the server speaks https itself:
 * For a public name use a real certificate (`--tls-cert/--tls-key`, e.g. from Let's Encrypt), or terminate TLS in a proxy.
 * `push` verifies https always, and refuses to send a token over plain http to anything but localhost.
 
+## Mutual TLS (client certificates)
+
+For a private network where every client is yours, make the client certificate the credential instead of tokens:
+
+    curioshelf-web --project DIR --host 0.0.0.0 --auth mtls \
+        --tls-cert server.crt --tls-key server.key --tls-client-ca ca.crt --tls-allow-cn curioshelf-client
+
+* The handshake requires a client certificate signed by `--tls-client-ca`, and the certificate's common name must be on
+  `--tls-allow-cn` (a CA normally issues for many things; this says which of them may use CurioShelf).  Anything else is
+  disconnected before a request is read.  `--tls-allow-cn` is mandatory with a client CA.
+* In this mode there are no bearer tokens; an allowed client has full access.
+* Client: `push STREAM --url https://HOST --cafile ca.crt --cert client.pem`, where `client.pem` holds the client
+  certificate followed by its private key.  `curl --cacert ca.crt --cert client.pem https://HOST/api/v1/health`.
+* The server certificate must name the host the client connects to (a DNS name or IP in its subject alternative names).
+* Docker: `CURIOSHELF_TLS=files`, `CURIOSHELF_TLS_CERT`, `CURIOSHELF_TLS_KEY`, `CURIOSHELF_TLS_CLIENT_CA`,
+  `CURIOSHELF_TLS_ALLOW_CN` (auth becomes mtls automatically).  Example, with a root-only key mounted read-only
+  (a root-only key file needs `--user root`):
+
+        docker run -d --name curioshelf --restart unless-stopped --user root -p 8787:8787 \
+            -v /etc/home_network/tls/curioshelf:/tls:ro \
+            -v /srv/curioshelf/database:/data/database -v /srv/curioshelf/files:/data/files \
+            -e CURIOSHELF_TLS=files -e CURIOSHELF_TLS_CERT=/tls/server.crt -e CURIOSHELF_TLS_KEY=/tls/server.key \
+            -e CURIOSHELF_TLS_CLIENT_CA=/tls/ca.crt -e CURIOSHELF_TLS_ALLOW_CN=curioshelf-client \
+            curioshelf
+
 ## systemd
 
     [Service]

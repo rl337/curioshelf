@@ -125,14 +125,25 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--auth",
-        choices=["none", "token"],
+        choices=["none", "token", "mtls"],
         default=None,
-        help="token: require a bearer token (needs --project). Default: token with --project on a non-loopback host, else none",
+        help="token: require a bearer token; mtls: the client certificate is the credential (needs --tls-client-ca, --tls-allow-cn). Both need --project. Default: token with --project on a non-loopback host, else none",
     )
     parser.add_argument(
         "--tls-cert", type=Path, help="PEM certificate (chain) to serve https with"
     )
     parser.add_argument("--tls-key", type=Path, help="PEM private key for --tls-cert")
+    parser.add_argument(
+        "--tls-client-ca",
+        type=Path,
+        help="PEM CA bundle: require a client certificate signed by it (mutual TLS)",
+    )
+    parser.add_argument(
+        "--tls-allow-cn",
+        action="append",
+        default=None,
+        help="client certificate common name allowed to connect (repeatable or comma separated; required with --tls-client-ca)",
+    )
     parser.add_argument(
         "--tls-self-signed",
         action="store_true",
@@ -159,10 +170,27 @@ def main(argv: list[str] | None = None) -> None:
             f"refusing to listen on {args.host} without authentication; use --auth token (with --project) "
             "or bind 127.0.0.1 behind an authenticating proxy"
         )
-    if auth == "token" and not args.project:
-        raise SystemExit("--auth token needs --project")
+    if auth in ("token", "mtls") and not args.project:
+        raise SystemExit(f"--auth {auth} needs --project")
+    cns = [
+        c for item in (args.tls_allow_cn or []) for c in item.split(",") if c.strip()
+    ]
+    if auth == "mtls" and not (args.tls_client_ca and cns):
+        raise SystemExit(
+            "--auth mtls needs --tls-client-ca and at least one --tls-allow-cn"
+        )
+    if args.tls_client_ca and not cns:
+        raise SystemExit(
+            "--tls-client-ca needs --tls-allow-cn: say which certificate names may connect"
+        )
+    if args.tls_client_ca and not args.tls_client_ca.is_file():
+        raise SystemExit(f"TLS file not found: {args.tls_client_ca}")
 
     tls = _tls(args)
+    if args.tls_client_ca and tls is None:
+        raise SystemExit(
+            "--tls-client-ca needs TLS: add --tls-cert/--tls-key or --tls-self-signed"
+        )
     if (
         auth == "token"
         and tls is None
@@ -188,6 +216,23 @@ def main(argv: list[str] | None = None) -> None:
         os.environ["CURIOSHELF_PROJECT"] = str(args.project)
         os.environ["CURIOSHELF_CREATE"] = "1" if args.create else "0"
 
+    tls_kwargs: dict = {}
+    if args.tls_client_ca:
+        import ssl
+
+        from curioshelf.web.mtls import ALLOW_ENV, ClientCertProtocol
+
+        os.environ[ALLOW_ENV] = ",".join(cns)
+        tls_kwargs = {
+            "ssl_ca_certs": str(args.tls_client_ca),
+            "ssl_cert_reqs": ssl.CERT_REQUIRED,
+            "http": ClientCertProtocol,
+        }
+        print(
+            f"TLS: client certificate required (CA {args.tls_client_ca}); allowed CN: {', '.join(cns)}",
+            file=sys.stderr,
+        )
+
     uvicorn.run(
         "curioshelf.web.app:create_app",
         factory=True,
@@ -196,6 +241,7 @@ def main(argv: list[str] | None = None) -> None:
         reload=args.reload,
         ssl_certfile=str(tls.cert) if tls else None,
         ssl_keyfile=str(tls.key) if tls else None,
+        **tls_kwargs,
     )
 
 

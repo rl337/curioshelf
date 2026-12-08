@@ -8,6 +8,8 @@
 # It serves https.  By default it makes a self-signed certificate in /data/database/config/tls (clients use server.crt as
 # their CA); CURIOSHELF_TLS=files with CURIOSHELF_TLS_CERT/_KEY uses yours; CURIOSHELF_TLS=off for plain http behind a proxy.
 # CURIOSHELF_TLS_NAMES=curio.example.org,10.0.0.5 adds the names the self-signed certificate must cover.
+# Mutual TLS: CURIOSHELF_TLS=files + CURIOSHELF_TLS_CLIENT_CA=/tls/ca.crt + CURIOSHELF_TLS_ALLOW_CN=curioshelf-client; the client
+# certificate is then the credential (no tokens).  A root-only key file needs `--user root`.
 #
 # /data/database  SQLite universes (c23s/universes/*.sqlite), kind catalogue, tokens, project config.  Small, back it up.
 # /data/files     the blob store (content-addressed, sha256).  Big: put it on the filer.
