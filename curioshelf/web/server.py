@@ -36,11 +36,20 @@ def issue_token(argv: list[str]) -> None:
         help="comma list; 'project' allows writes (import, blobs), 'tools' tool execution",
     )
     p.add_argument(
+        "--create",
+        action="store_true",
+        help="create the project first if it does not exist",
+    )
+    p.add_argument(
         "--out",
         type=Path,
         help="write the token here (mode 600); default: print once on stdout",
     )
     args = p.parse_args(argv)
+    if args.create and not (args.project / "curioshelf.json").is_file():
+        from curioshelf.web.app import _open_fixed_project
+
+        _open_fixed_project(args.project.resolve(), True)
     if not (args.project / "curioshelf.json").is_file():
         raise SystemExit(f"{args.project} is not a CurioShelf project")
     res = DefaultTokenService().issue(

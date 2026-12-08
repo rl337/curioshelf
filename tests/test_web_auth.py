@@ -146,3 +146,19 @@ def test_refuses_open_listener_without_auth():
         server_main(["--host", "0.0.0.0", "--auth", "none"])
     with pytest.raises(SystemExit, match="needs --project"):
         server_main(["--auth", "token"])
+
+
+def test_catalogue_survives_a_restart(tmp_path, monkeypatch):
+    for k in ("CURIOSHELF_PROJECT", "CURIOSHELF_AUTH"):
+        monkeypatch.delenv(k, raising=False)
+    root = tmp_path / "p"
+    stream = (
+        "spec: curioshelf-import/1\n---\nrecord: kind\nid: thing\nstates: [still]\n"
+        "---\nrecord: entity\nid: a\nkind: thing\n"
+    )
+    reset_session()
+    first = TestClient(create_app(root, create=True, auth="none"))
+    assert first.post("/api/v1/import", content=stream).status_code == 200
+    reset_session()  # a new process
+    second = TestClient(create_app(root, auth="none"))
+    assert "id: a" in second.get("/api/v1/export").text

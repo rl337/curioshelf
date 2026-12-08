@@ -25,6 +25,22 @@ One server process serves one project: the web UI, the REST API, and the import 
 
 `/srv/curioshelf/pbd/media/cas` is the blob store; point it at the big filer (symlink or mount) before the first import.
 
+## Docker
+
+    docker build -t curioshelf .          # behind a TLS-intercepting proxy add: --secret id=ca,src=/path/ca-bundle.crt
+    docker run -d --name curioshelf --restart unless-stopped -p 8787:8787 \
+        -v /srv/curioshelf/database:/data/database \
+        -v /srv/curioshelf/files:/data/files \
+        curioshelf
+    docker exec curioshelf curioshelf-token > agent.token       # first run creates the project; extra flags: --principal ci --scopes export
+
+* `/data/database` is the project: SQLite universes (`c23s/universes/*.sqlite`), the kind catalogue, tokens and config.  Small; back it up.
+* `/data/files` is the blob store (`media/cas` links to it).  Big; put it on the filer.
+* The container runs as uid 10001, so the host folders must be writable by it (`chown 10001 ...`) or pass `--user $(id -u)`.
+* Refuses to start if a folder is not writable or if `media/cas` already holds blobs (move them into `/data/files` first).
+* Port 8787, token auth always on, healthcheck on `/api/v1/health`.  Put TLS in front of it.
+* Then load data with `push` as below.
+
 ## systemd
 
     [Service]

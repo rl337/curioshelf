@@ -18,15 +18,16 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def _open_fixed_project(root: Path, create: bool) -> None:
-    session = get_session()
+    # through the desk, not the bare session: the desk loads the kind catalogue that import/export use
+    desk = get_session().desk
     if not (root / "curioshelf.json").is_file():
         if not create:
             raise SystemExit(
                 f"{root} is not a CurioShelf project (no curioshelf.json); pass --create to make one there"
             )
-        out = session.create_project(root.name, path=str(root))
+        out = desk.create_project(name=root.name, path=str(root))
     else:
-        out = session.load_project(str(root))
+        out = desk.open_project(path=str(root))
     if not out.get("ok"):
         raise SystemExit(f"could not open project {root}: {out}")
 
