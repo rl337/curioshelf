@@ -23,4 +23,23 @@ else
     ln -s "$FILES" "$DB/media/cas"
 fi
 
+if [ "${1:-}" = "serve" ]; then
+    shift
+    set -- curioshelf-web --project "$DB" --create --auth token --host 0.0.0.0 --port 8787 "$@"
+    # CURIOSHELF_TLS: self-signed (default) | files (CURIOSHELF_TLS_CERT + CURIOSHELF_TLS_KEY) | off (a proxy terminates TLS)
+    case "${CURIOSHELF_TLS:-self-signed}" in
+        self-signed)
+            set -- "$@" --tls-self-signed
+            # hosts the certificate must cover, comma separated; localhost and the container name are always included
+            [ -z "${CURIOSHELF_TLS_NAMES:-}" ] || set -- "$@" --tls-name "$CURIOSHELF_TLS_NAMES"
+            ;;
+        files)
+            : "${CURIOSHELF_TLS_CERT:?CURIOSHELF_TLS=files needs CURIOSHELF_TLS_CERT}"
+            : "${CURIOSHELF_TLS_KEY:?CURIOSHELF_TLS=files needs CURIOSHELF_TLS_KEY}"
+            set -- "$@" --tls-cert "$CURIOSHELF_TLS_CERT" --tls-key "$CURIOSHELF_TLS_KEY"
+            ;;
+        off) set -- "$@" --insecure-http ;;
+        *) echo "CURIOSHELF_TLS must be self-signed, files or off" >&2; exit 1 ;;
+    esac
+fi
 exec "$@"

@@ -5,6 +5,10 @@
 #       -v /srv/curioshelf/database:/data/database -v /srv/curioshelf/files:/data/files curioshelf
 #   docker exec curioshelf curioshelf-token            # prints a bearer token (first run creates the project)
 #
+# It serves https.  By default it makes a self-signed certificate in /data/database/config/tls (clients use server.crt as
+# their CA); CURIOSHELF_TLS=files with CURIOSHELF_TLS_CERT/_KEY uses yours; CURIOSHELF_TLS=off for plain http behind a proxy.
+# CURIOSHELF_TLS_NAMES=curio.example.org,10.0.0.5 adds the names the self-signed certificate must cover.
+#
 # /data/database  SQLite universes (c23s/universes/*.sqlite), kind catalogue, tokens, project config.  Small, back it up.
 # /data/files     the blob store (content-addressed, sha256).  Big: put it on the filer.
 FROM python:3.12-slim
@@ -26,7 +30,7 @@ RUN --mount=type=secret,id=ca,required=false \
     && mkdir -p /data/database /data/files \
     && chown -R curioshelf /data
 
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.sh docker-healthcheck.py /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
     && printf '#!/bin/sh\nexec curioshelf-web issue-token --project /data/database --create "$@"\n' > /usr/local/bin/curioshelf-token \
     && chmod 0755 /usr/local/bin/curioshelf-token
@@ -34,7 +38,6 @@ RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
 USER curioshelf
 VOLUME ["/data/database", "/data/files"]
 EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/api/v1/health', timeout=4).status==200 else 1)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD ["python", "/usr/local/bin/docker-healthcheck.py"]
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["curioshelf-web", "--project", "/data/database", "--create", "--auth", "token", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["serve"]

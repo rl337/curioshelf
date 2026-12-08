@@ -62,6 +62,11 @@ def main(argv: list[str] | None = None) -> int:
         help="folder that file: paths resolve against (default: the stream's folder)",
     )
     pu.add_argument(
+        "--cafile",
+        type=Path,
+        help="PEM certificate to trust for https (the server's own, if self-signed)",
+    )
+    pu.add_argument(
         "--dry-run", action="store_true", help="validate on the server; upload nothing"
     )
     pu.add_argument("-c", "--continue-on-error", action="store_true")
@@ -92,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                 dry_run=ns.dry_run,
                 continue_on_error=ns.continue_on_error,
                 verify=ns.verify,
+                cafile=ns.cafile,
                 log=lambda m: print(m, file=sys.stderr),
             )
         except PushError as exc:

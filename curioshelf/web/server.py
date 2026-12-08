@@ -1,6 +1,6 @@
 """CLI entry: ``curioshelf-web`` / ``python -m curioshelf.web.server``.
 
-curioshelf-web --project /srv/curioshelf/pbd --create --auth token --host 0.0.0.0
+curioshelf-web --project /srv/curioshelf/pbd --create --auth token --host 0.0.0.0 --tls-self-signed
 curioshelf-web issue-token --project /srv/curioshelf/pbd --principal agent --out agent.token
 """
 
@@ -71,6 +71,41 @@ def issue_token(argv: list[str]) -> None:
         print(token)
 
 
+def _tls(args: argparse.Namespace):
+    """Resolve the TLS options to certificate files (or None for plain http)."""
+    if bool(args.tls_cert) != bool(args.tls_key):
+        raise SystemExit("--tls-cert and --tls-key go together")
+    if args.tls_cert and args.tls_self_signed:
+        raise SystemExit("use either --tls-cert/--tls-key or --tls-self-signed")
+    if args.tls_cert:
+        for f in (args.tls_cert, args.tls_key):
+            if not f.is_file():
+                raise SystemExit(f"TLS file not found: {f}")
+        from curioshelf.web.tls import TlsFiles, fingerprint
+
+        return TlsFiles(
+            args.tls_cert, args.tls_key, fingerprint(args.tls_cert.read_bytes())
+        )
+    if args.tls_self_signed:
+        if not args.project:
+            raise SystemExit(
+                "--tls-self-signed needs --project (the certificate is kept inside it)"
+            )
+        from curioshelf.web.tls import ensure_self_signed
+
+        names = [n for item in (args.tls_name or []) for n in item.split(",") if n]
+        out = ensure_self_signed(args.project / "config" / "tls", names or None)
+        verb = "generated" if out.generated else "using"
+        print(
+            f"TLS: {verb} self-signed certificate {out.cert}\n"
+            f"TLS: sha256 fingerprint {out.fingerprint}\n"
+            f"TLS: give clients that file (push --cafile, curl --cacert) so they can verify this server",
+            file=sys.stderr,
+        )
+        return out
+    return None
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "issue-token":
@@ -94,6 +129,26 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="token: require a bearer token (needs --project). Default: token with --project on a non-loopback host, else none",
     )
+    parser.add_argument(
+        "--tls-cert", type=Path, help="PEM certificate (chain) to serve https with"
+    )
+    parser.add_argument("--tls-key", type=Path, help="PEM private key for --tls-cert")
+    parser.add_argument(
+        "--tls-self-signed",
+        action="store_true",
+        help="serve https with a self-signed certificate kept in <project>/config/tls (created on first use)",
+    )
+    parser.add_argument(
+        "--tls-name",
+        action="append",
+        default=None,
+        help="host name or IP the self-signed certificate must cover (repeatable; default: localhost, 127.0.0.1, ::1, this host's name)",
+    )
+    parser.add_argument(
+        "--insecure-http",
+        action="store_true",
+        help="allow plain http with tokens on a non-loopback address (only behind a proxy that terminates TLS)",
+    )
     args = parser.parse_args(argv)
 
     auth = args.auth or (
@@ -106,6 +161,18 @@ def main(argv: list[str] | None = None) -> None:
         )
     if auth == "token" and not args.project:
         raise SystemExit("--auth token needs --project")
+
+    tls = _tls(args)
+    if (
+        auth == "token"
+        and tls is None
+        and not _loopback(args.host)
+        and not args.insecure_http
+    ):
+        raise SystemExit(
+            "bearer tokens would cross the network in clear text. Serve https (--tls-self-signed, or "
+            "--tls-cert/--tls-key), or pass --insecure-http if a proxy in front terminates TLS"
+        )
 
     try:
         import uvicorn
@@ -127,6 +194,8 @@ def main(argv: list[str] | None = None) -> None:
         host=args.host,
         port=args.port,
         reload=args.reload,
+        ssl_certfile=str(tls.cert) if tls else None,
+        ssl_keyfile=str(tls.key) if tls else None,
     )
 
 

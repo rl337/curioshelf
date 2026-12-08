@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -34,12 +36,29 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _local(base: str) -> bool:
+    host = urllib.parse.urlsplit(base).hostname or ""
+    return host in ("localhost", "::1") or host.startswith("127.")
+
+
 class Client:
     def __init__(
-        self, url: str, token: str | None = None, timeout: float = 600.0
+        self,
+        url: str,
+        token: str | None = None,
+        timeout: float = 600.0,
+        cafile: Path | None = None,
     ) -> None:
         self.base = url.rstrip("/") + "/api/v1"
         self.token, self.timeout = token, timeout
+        # https is always verified: against the system CAs, or against ``cafile`` (e.g. a self-signed server certificate)
+        self.context = ssl.create_default_context(
+            cafile=str(cafile) if cafile else None
+        )
+        if token and self.base.startswith("http://") and not _local(self.base):
+            raise PushError(
+                "refusing to send a bearer token over plain http to a remote host; use an https URL"
+            )
 
     def call(
         self,
@@ -55,7 +74,9 @@ class Client:
         if ctype:
             req.add_header("Content-Type", ctype)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(
+                req, timeout=self.timeout, context=self.context
+            ) as r:
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             body = e.read()
@@ -65,7 +86,10 @@ class Client:
                 f"{method} {path}: HTTP {e.code} {body[:500].decode('utf-8', 'replace')}"
             ) from None
         except urllib.error.URLError as e:
-            raise PushError(f"{method} {path}: {e.reason}") from None
+            hint = ""
+            if isinstance(e.reason, ssl.SSLCertVerificationError):
+                hint = " (pass --cafile with the server's certificate if it is self-signed)"
+            raise PushError(f"{method} {path}: {e.reason}{hint}") from None
 
     def missing(self, digests: list[str]) -> list[str]:
         out: list[str] = []
@@ -90,6 +114,7 @@ def push(
     dry_run: bool = False,
     continue_on_error: bool = False,
     verify: bool = False,
+    cafile: Path | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, Any]:
     """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
@@ -119,7 +144,7 @@ def push(
     for p in local.values():
         by_digest.setdefault(_sha256(p), p)
 
-    client = Client(url, token)
+    client = Client(url, token, cafile=cafile)
     uploaded = 0
     if not dry_run:
         for dg in client.missing(sorted(by_digest)):
