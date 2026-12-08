@@ -3,8 +3,10 @@
 # /data/files holds the blob stores (hub mode: one folder per project; single mode: the project's media/cas).
 # CURIOSHELF_MODE=hub (default) | single
 set -eu
-DB=/data/database
-FILES=/data/files
+# The folders default to the image layout; a host that keeps the filer paths inside the container (for example
+# /mnt/bfd/curioshelf/database and .../files) sets CURIOSHELF_DATABASE and CURIOSHELF_FILES to those paths.
+DB="${CURIOSHELF_DATABASE:-/data/database}"
+FILES="${CURIOSHELF_FILES:-/data/files}"
 MODE="${CURIOSHELF_MODE:-hub}"
 case "$MODE" in hub|single) ;; *) echo "CURIOSHELF_MODE must be hub or single" >&2; exit 1 ;; esac
 

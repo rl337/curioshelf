@@ -63,6 +63,8 @@ them is only a router:
 * **Upgrading a one-project install:** if `/data/database/curioshelf.json` exists, the entrypoint moves the project into
   `/data/database/<CURIOSHELF_LEGACY_PROJECT, default pale-blue-dot>/` and its blobs into `/data/files/<same>/` before
   starting.  Then `curl .../api/v1/projects/pale-blue-dot/export` shows the same data as before.
+* `CURIOSHELF_DATABASE` / `CURIOSHELF_FILES` change the two folders inside the container (default `/data/database`,
+  `/data/files`), for a host that mounts its filer at the same path, e.g. `/mnt/bfd/curioshelf/database`.
 * `docker exec curioshelf curioshelf-token` prints an admin token (not needed with mutual TLS).
 * The container runs as uid 10001, so the host folders must be writable by it (`chown 10001 ...`) or pass `--user $(id -u)`.
 * Refuses to start if a folder is not writable or if `media/cas` already holds blobs (move them into `/data/files` first).
