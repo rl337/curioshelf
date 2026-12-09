@@ -67,6 +67,28 @@ async function request(method, path, body, retried = false) {
 }
 
 const _blobs = new Map();
+/* Vector cells are palette templates: shapes tagged data-slot="N" with no
+   fill, which the game colours at run time. Unfilled they draw solid black, so
+   for preview only we paint each slot with a neutral default palette. The
+   stored bytes are untouched. */
+const PREVIEW_SLOTS = ["#1b2430", "#5f7f93", "#9bbccb", "#e2b44f", "#c8604f", "#6fae82", "#8d77b8", "#d9dde2"];
+
+async function previewBlob(blob) {
+  if (blob.type !== "image/svg+xml") return blob;
+  try {
+    const doc = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
+    if (doc.querySelector("parsererror")) return blob;
+    for (const el of doc.querySelectorAll("[data-slot]")) {
+      if (el.hasAttribute("fill")) continue;
+      const n = parseInt(el.getAttribute("data-slot"), 10) || 0;
+      el.setAttribute("fill", PREVIEW_SLOTS[n % PREVIEW_SLOTS.length]);
+    }
+    return new Blob([new XMLSerializer().serializeToString(doc)], { type: "image/svg+xml" });
+  } catch {
+    return blob;
+  }
+}
+
 function blobUrl(sha) {
   if (!_blobs.has(sha)) {
     const headers = {};
@@ -76,6 +98,7 @@ function blobUrl(sha) {
       sha,
       fetch(`${BASE}/blobs/${sha}`, { headers })
         .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`blob ${r.status}`))))
+        .then(previewBlob)
         .then((b) => URL.createObjectURL(b))
     );
   }
