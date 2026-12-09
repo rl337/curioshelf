@@ -59,6 +59,15 @@ def main(argv: list[str] | None = None) -> int:
     el.add_argument("--project", required=True, type=Path)
     el.add_argument("--effective", action="store_true", help="fill gaps from the fallback chain")
     el.add_argument("--fresh-only", action="store_true", help="leave out stale strings")
+    pl = sub.add_parser("pull-locale", help="one locale of a running server as a {key#variant: text} JSON table on stdout")
+    pl.add_argument("locale")
+    pl.add_argument("--url", required=True)
+    pl.add_argument("--project", help="project name on a multi-project server")
+    pl.add_argument("--token-file", type=Path)
+    pl.add_argument("--cafile", type=Path)
+    pl.add_argument("--cert", type=Path, help="PEM with your client certificate then its private key (mutual TLS)")
+    pl.add_argument("--effective", action="store_true", help="fill gaps from the fallback chain")
+    pl.add_argument("--fresh-only", action="store_true", help="leave out stale strings")
     pu = sub.add_parser(
         "push", help="send a stream and its blobs to a running CurioShelf server"
     )
@@ -112,6 +121,26 @@ def main(argv: list[str] | None = None) -> int:
     pu.add_argument("-c", "--continue-on-error", action="store_true")
     pu.add_argument("--verify", action="store_true")
     ns = ap.parse_args(argv)
+
+    if ns.cmd == "pull-locale":
+        from curioshelf.importfmt.push import PushError, pull_locale
+
+        token = (
+            ns.token_file.read_text(encoding="utf-8").strip()
+            if ns.token_file
+            else os.environ.get("CURIOSHELF_TOKEN")
+        )
+        try:
+            table = pull_locale(
+                ns.locale, url=ns.url, token=token, cafile=ns.cafile, cert=ns.cert, project=ns.project,
+                effective=ns.effective, fresh_only=ns.fresh_only,
+            )
+        except PushError as exc:
+            print(f"pull failed: {exc}", file=sys.stderr)
+            return 2
+        json.dump(table, sys.stdout, indent=1, ensure_ascii=False)
+        sys.stdout.write("\n")
+        return 0
 
     if ns.cmd == "push":
         from curioshelf.importfmt.push import PushError, push

@@ -119,6 +119,28 @@ class Client:
         )
 
 
+def pull_locale(
+    locale: str,
+    *,
+    url: str,
+    token: str | None = None,
+    cafile: Path | None = None,
+    cert: Path | None = None,
+    project: str | None = None,
+    effective: bool = False,
+    fresh_only: bool = False,
+) -> dict[str, str]:
+    """One locale of a running server as ``{key#variant: text}`` (the same table ``export-locale`` writes locally)."""
+    client = Client(url, token, cafile=cafile, cert=cert, project=project)
+    query = "&".join(
+        q for q, on in (("effective=true", effective), ("include_stale=false", fresh_only)) if on
+    )
+    _, raw = client.call(
+        "GET", f"/l10n/{urllib.parse.quote(locale, safe='')}" + (f"?{query}" if query else "")
+    )
+    return json.loads(raw)["table"]
+
+
 def push(
     text: str,
     *,

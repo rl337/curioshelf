@@ -145,7 +145,8 @@ context: "Robin, waking"    # any other field is kept (placeholders, max_length,
   variants replaced by the categories the locale's `plurals` demands.
 - **Reading back**: `python -m curioshelf.importfmt locales --project P [--work LOCALE]` and
   `export-locale LOCALE --project P [--effective] [--fresh-only]` (a `{key#variant: text}` JSON table, sorted); over HTTP
-  `GET /api/v1/locales` and `GET /api/v1/l10n/<locale>[?effective=true&include_stale=false&work=true]`.
+  `GET /api/v1/locales` and `GET /api/v1/l10n/<locale>[?effective=true&include_stale=false&work=true]`; from a client,
+  `python -m curioshelf.importfmt pull-locale LOCALE --url U [--project P --cafile C --cert PEM]` prints the same table.
 
 ## Moving an instance (local → remote)
 

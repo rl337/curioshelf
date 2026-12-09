@@ -254,6 +254,10 @@ def test_read_api_over_http(tmp_path):
         reg = get("/api/v1/locales")
         de = next(x for x in reg["locales"] if x["id"] == "de")
         assert reg["source"] == "en" and de["completeness"]["own"] == 1 and de["fallback"] == "en"
+        from curioshelf.importfmt.push import pull_locale
+
+        assert pull_locale("de", url=url) == {"ui.hello": "Hallo {name}"}
+        assert pull_locale("de", url=url, effective=True)["items.rivet.count#one"] == "{count} rivet"
         assert get("/api/v1/l10n/de") == {"locale": "de", "table": {"ui.hello": "Hallo {name}"}}
         assert get("/api/v1/l10n/de?effective=true")["table"]["items.rivet.count#other"] == "{count} rivets"
         assert get("/api/v1/l10n/ru?work=true")["expected"] == 5
