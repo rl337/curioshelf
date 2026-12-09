@@ -21,7 +21,7 @@ class ProjectKindsStore(Protocol):
 
 
 class FilesystemProjectKindsStore:
-    """Default production store: curioshelf.json kinds + config/kind_entities.json."""
+    """Default production store: the project's sqlite universe (see kinds/sqlite_store.py)."""
 
     def load(self, project_root: Path) -> ProjectKinds:
         return read_project_kinds(Path(project_root))

@@ -220,6 +220,46 @@ def get_changeset(changeset: str) -> dict[str, Any]:
     return entry
 
 
+@router.get("/catalogue")
+def catalogue() -> dict[str, Any]:
+    """The project's catalogue for the Studio: kinds with counts, entities with their cells (no bytes)."""
+    desk, root = _open()
+    from curioshelf.kinds.sqlite_store import universe_id
+
+    k = desk.state.project_kinds
+    kinds, entities = [], []
+    for kid, t in sorted(k.templates.items()):
+        mine = [e for e in k.entities.values() if e.kind == kid]
+        kinds.append(
+            {
+                "id": kid,
+                "label": t.label,
+                "count": len(mine),
+                "states": [s.name for s in t.required_states],
+                "complete": sum(1 for e in mine if e.is_complete(t)),
+            }
+        )
+    for e in sorted(k.entities.values(), key=lambda x: (x.kind, x.id)):
+        cells = {
+            name: {
+                "sha256": c.get("sha256"),
+                "media": c.get("measurement") or {},
+                "changeset": c.get("changeset"),
+            }
+            for name, c in sorted(e.states.items())
+            if isinstance(c, dict) and c.get("sha256")
+        }
+        entities.append(
+            {"id": e.id, "kind": e.kind, "name": e.name, "status": e.status, "cells": cells}
+        )
+    return {
+        "universe": universe_id(root),
+        "ladder": list(k.status_ladder),
+        "kinds": kinds,
+        "entities": entities,
+    }
+
+
 @router.get("/export")
 def export_records() -> Response:
     desk, _ = _open()
@@ -274,4 +314,35 @@ def get_blob(digest: str) -> Response:
     data = _cas(root).get(_digest(digest))
     if data is None:
         raise HTTPException(404, "no such blob")
-    return Response(data, media_type="application/octet-stream")
+    # the Studio shows blobs in <img>, which needs a real image type (SVG in particular); sandbox so a
+    # blob opened directly can never run script
+    return Response(
+        data,
+        media_type=_sniff(data),
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, max-age=31536000, immutable",
+        },
+    )
+
+
+def _sniff(data: bytes) -> str:
+    head = data[:512].lstrip()
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:3] == b"GIF":
+        return "image/gif"
+    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in data[:2048]):
+        return "image/svg+xml"
+    if data[:4] == b"OggS":
+        return "audio/ogg"
+    if data[:3] == b"ID3" or data[:2] == b"\xff\xfb":
+        return "audio/mpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio/wav"
+    return "application/octet-stream"

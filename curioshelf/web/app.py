@@ -30,6 +30,13 @@ def _open_fixed_project(root: Path, create: bool) -> None:
         out = desk.open_project(path=str(root))
     if not out.get("ok"):
         raise SystemExit(f"could not open project {root}: {out}")
+    s = get_session()
+    s.fixed_project = root
+    # the project's own universe (its sqlite catalogue) is the one open universe
+    from curioshelf.kinds.sqlite_store import has_catalogue, universe_id
+
+    if has_catalogue(root):
+        s.app.open_cms_universe(universe_id(root), repo_root=root, principal="system")
 
 
 def create_app(

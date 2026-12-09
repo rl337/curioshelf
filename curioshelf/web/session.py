@@ -22,6 +22,8 @@ class WebSession:
         default_factory=lambda: Path.home() / "CurioShelfProjects"
     )
     _desk: Any = field(default=None, repr=False, compare=False)
+    # set when the server is fixed to one project: path-taking CMS routes then ignore any path the client sends
+    fixed_project: Path | None = None
 
     @property
     def desk(self) -> Any:
@@ -57,6 +59,7 @@ class WebSession:
             "project_path": str(self.app.current_project_path)
             if self.app.current_project_path
             else None,
+            "fixed": self.fixed_project is not None,
         }
 
     def sources(self) -> list[dict[str, Any]]:

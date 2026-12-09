@@ -66,6 +66,22 @@ async function request(method, path, body, retried = false) {
   return data;
 }
 
+const _blobs = new Map();
+function blobUrl(sha) {
+  if (!_blobs.has(sha)) {
+    const headers = {};
+    const token = storedToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    _blobs.set(
+      sha,
+      fetch(`${BASE}/blobs/${sha}`, { headers })
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`blob ${r.status}`))))
+        .then((b) => URL.createObjectURL(b))
+    );
+  }
+  return _blobs.get(sha);
+}
+
 function qs(params) {
   const parts = [];
   for (const [k, v] of Object.entries(params || {})) {
@@ -108,6 +124,11 @@ export const api = {
   /** Studio desk verbs — same surface as StudioHarness (no Chromium). */
   studioObserve: () => request("GET", "/studio/observe"),
   studioVerbs: () => request("GET", "/studio/verbs"),
+  catalogue: () => request("GET", "/catalogue"),
+  changesets: (params) => request("GET", `/changesets${qs(params)}`),
+  changeset: (id) => request("GET", `/changesets/${encodeURIComponent(id)}`),
+  /** A blob as an object URL (fetched with the token, so it works with token auth as well as mutual TLS). */
+  blobUrl: (sha) => blobUrl(sha),
   studioDo: (verb, params = {}) => request("POST", "/studio/do", { verb, params }),
   toolsList: (group) => request("GET", `/tools${qs({ group })}`),
   toolsExecute: (name, params = {}) =>

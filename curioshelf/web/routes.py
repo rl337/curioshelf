@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from curioshelf.models import ObjectSlice
 from curioshelf.web import version as web_version
@@ -171,18 +171,32 @@ def create_template(body: TemplateCreate) -> dict[str, Any]:
 # --- CMS ----------------------------------------------------------------------
 
 
-@api.post("/cms/open")
-def cms_open(body: CmsOpen) -> dict[str, Any]:
+def _repo_root(requested: Optional[str]) -> Optional[Path]:
+    """The folder universes live under: the project itself on a fixed/hosted server (a client-sent path is ignored)."""
     s = get_session()
-    root = Path(body.repo_root) if body.repo_root else None
-    ok = s.app.open_cms_universe(body.universe, repo_root=root, principal=body.principal)
+    if s.fixed_project is not None:
+        return s.fixed_project
+    return Path(requested) if requested else None
+
+
+@api.post("/cms/open")
+def cms_open(body: CmsOpen, request: Request) -> dict[str, Any]:
+    s = get_session()
+    root = _repo_root(body.repo_root)
+    who = request.headers.get("x-curioshelf-principal") or body.principal
+    if s.fixed_project is not None:
+        from curioshelf.kinds.sqlite_store import list_universes
+
+        if body.universe not in list_universes(s.fixed_project):
+            raise HTTPException(404, f"no universe {body.universe!r} in this project")
+    ok = s.app.open_cms_universe(body.universe, repo_root=root, principal=who)
     return _ok({"ok": ok, **s.status()})
 
 
 @api.post("/cms/open-run")
 def cms_open_run(body: CmsOpenRun) -> dict[str, Any]:
     s = get_session()
-    root = Path(body.repo_root) if body.repo_root else None
+    root = _repo_root(body.repo_root)
     ok = s.app.open_cms_run(body.run_id, repo_root=root, principal=body.principal)
     return _ok({"ok": ok, **s.status()})
 
@@ -274,7 +288,16 @@ def cms_execute(body: CmsOp) -> dict[str, Any]:
 def cms_universes(
     repo_root: Optional[str] = Query(None, description="Host repo root"),
 ) -> dict[str, Any]:
-    """List universe sqlite files under production/c23s/universes."""
+    """List universes: the sqlite files in the project's ``c23s/universes`` (or, for a folder opened by hand, the FOLK layout)."""
+    s0 = get_session()
+    if s0.fixed_project is not None or (
+        repo_root is None and s0.app.current_project_path is not None
+    ):
+        from curioshelf.kinds.sqlite_store import list_universes
+
+        proj = s0.fixed_project or Path(s0.app.current_project_path)
+        # relative on purpose: a hosted client has no use for the server's directory layout
+        return {"universes": list_universes(proj), "path": "c23s/universes", "repo_root": proj.name}
     root = Path(repo_root) if repo_root else None
     if root is None:
         s = get_session()
@@ -360,10 +383,48 @@ def studio_verbs() -> dict[str, Any]:
     return {"verbs": sorted(desk._verbs().keys()), "tools": list(desk.observe()["tools"])}
 
 
+# What a client may do through /studio/do on a server fixed to a project: browse and select inside it.  Anything that
+# takes a path on the server, runs code, or opens another project is not on the list.
+FIXED_VERBS = {
+    "open_universe",
+    "close_universe",
+    "list_universes",
+    "show_tool",
+    "select_structure",
+    "filter_list",
+    "open_document",
+    "walk",
+    "collapse_document",
+    "collapse_list",
+    "search",
+    "set_rev",
+    "list_refs",
+    "list_work_areas",
+    "refresh",
+    "query_completeness",
+    "open_facet",
+    "list_tools",
+}
+
+
 @api.post("/studio/do")
-def studio_do(body: StudioDo) -> dict[str, Any]:
+def studio_do(body: StudioDo, request: Request) -> dict[str, Any]:
     """Execute one studio verb (open_universe, select_structure, open_document, …)."""
-    result = get_session().desk.do(body.verb, **body.params)
+    s = get_session()
+    params = dict(body.params)
+    if s.fixed_project is not None:
+        if body.verb not in FIXED_VERBS:
+            raise HTTPException(
+                403, f"the {body.verb!r} verb is not available on a server fixed to a project"
+            )
+        if body.verb == "open_universe":
+            from curioshelf.kinds.sqlite_store import list_universes
+
+            if params.get("universe") not in list_universes(s.fixed_project):
+                raise HTTPException(404, f"no universe {params.get('universe')!r} in this project")
+            params["repo_root"] = str(s.fixed_project)
+            params["principal"] = request.headers.get("x-curioshelf-principal") or "studio"
+    result = s.desk.do(body.verb, **params)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result)
     return result

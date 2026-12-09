@@ -32,7 +32,28 @@ const state = {
   selectedId: null,
   trail: [],
   cms: { open: false },
+  fixed: false, // a server fixed to one project (hosted): no server paths, no FOLK-only tools
+  catalogue: null, // kinds, entities and cells of the project (GET /catalogue)
 };
+
+/** The Structure list for a project catalogue: its own kinds, with counts. */
+function catalogueStructure() {
+  const cat = state.catalogue;
+  if (!cat || !cat.kinds.length) return null;
+  return [
+    {
+      section: "Kinds",
+      items: [
+        { id: "all", label: "All entities", kind: null, count: cat.entities.length },
+        ...cat.kinds.map((k) => ({ id: k.id, label: k.label || k.id, kind: k.id, count: k.count })),
+      ],
+    },
+  ];
+}
+
+function structureGroups() {
+  return catalogueStructure() || STRUCTURE;
+}
 
 function toast(msg) {
   const el = $("#toast");
@@ -74,6 +95,7 @@ function principal() {
 function setWorkspaceChrome(st) {
   const cms = st.cms || {};
   state.cms = cms;
+  if (st.fixed !== undefined) applyHosted(!!st.fixed);
   const title = $("#workspace-title");
   const chip = $("#principal-chip");
   if (cms.open) {
@@ -82,11 +104,27 @@ function setWorkspaceChrome(st) {
     } else {
       title.textContent = cms.universe || "Universe";
     }
-    chip.textContent = cms.principal || "—";
+    chip.textContent = state.fixed ? "" : cms.principal || "—";
   } else {
     title.textContent = "CurioShelf";
     chip.textContent = "—";
   }
+  chip.hidden = state.fixed || !chip.textContent;
+}
+
+/** A hosted (fixed-project) server: hide what needs a server path or is FOLK-only. */
+function applyHosted(fixed) {
+  if (state.fixed === fixed && applyHosted.done) return;
+  applyHosted.done = true;
+  state.fixed = fixed;
+  $$("[data-hosted-hide]").forEach((el) => (el.hidden = fixed));
+  for (const el of $$("#form-cms-open label:has([name=rev]), #btn-cms-close")) el.hidden = fixed;
+  for (const t of ["runs", "editorial", "interactive", "ops"]) {
+    const btn = $(`.tool[data-tool="${t}"]`);
+    if (btn) btn.hidden = fixed;
+  }
+  const hint = $("#workspace-popover .hint");
+  if (hint && fixed) hint.textContent = "A universe is a sqlite database inside this project.";
 }
 
 function showTool(name) {
@@ -96,6 +134,8 @@ function showTool(name) {
     root.hidden = root.id !== `tool-${name}`;
   });
   if (name === "runs") renderRuns();
+  if (name === "media") renderMedia();
+  if (name === "changes") renderChanges();
   if (name === "ops") loadOpsNames();
 }
 
@@ -117,7 +157,7 @@ function setSearch(open) {
 function renderStructureList() {
   const ul = $("#structure-list");
   ul.innerHTML = "";
-  for (const group of STRUCTURE) {
+  for (const group of structureGroups()) {
     const label = document.createElement("li");
     label.className = "section-label";
     label.textContent = group.section;
@@ -128,9 +168,8 @@ function renderStructureList() {
       btn.type = "button";
       btn.dataset.structure = item.id;
       btn.classList.toggle("active", state.structureId === item.id);
-      const count = state.entities.length && state.structureId === item.id
-        ? `<span class="pane-count">${state.entities.length}</span>`
-        : "";
+      const n = item.count ?? (state.structureId === item.id ? state.entities.length : 0);
+      const count = n ? `<span class="pane-count">${n}</span>` : "";
       btn.innerHTML = `<span>${esc(item.label)}</span>${count}`;
       btn.addEventListener("click", () => selectStructure(item));
       li.appendChild(btn);
@@ -144,11 +183,11 @@ function renderStructureList() {
 }
 
 function structureItem(id) {
-  for (const g of STRUCTURE) {
+  for (const g of structureGroups()) {
     const found = g.items.find((i) => i.id === id);
     if (found) return found;
   }
-  return STRUCTURE[0].items[0];
+  return structureGroups()[0].items[0];
 }
 
 function applyObserve(obs) {
@@ -309,6 +348,7 @@ function renderEdgeGroups(groups, arrow) {
 }
 
 function renderDocument(res) {
+  const cat = catalogueEntity(res.local_id || res.id);
   const totals = res.edge_totals || {};
   $("#doc-type").textContent = res.kind || "document";
   $("#doc-status").textContent = res.origin || "document";
@@ -317,16 +357,17 @@ function renderDocument(res) {
   $("#doc-id-foot").textContent = res.id || res.local_id || "";
 
   const attrs = (res.attributes || [])
+    .filter((a) => !(cat && a.label === "Id")) // the ID field above already says it
     .map(
       (a) => `<div class="field">
-        <span class="field-label">${esc(a.label)}</span>
+        <span class="field-label">${esc(cat && a.label === "Significance" ? "Status" : a.label)}</span>
         <div class="field-value">${esc(a.value)}</div>
       </div>`
     )
     .join("");
 
   let statesHtml = "";
-  if ((res.states || []).length) {
+  if (!cat && (res.states || []).length) {
     statesHtml = `<div class="doc-section">
       <h2>States <span class="count">${res.states.length}</span></h2>
       <ul class="state-list">
@@ -366,6 +407,7 @@ function renderDocument(res) {
       ${attrs || `<div class="field"><span class="field-label">Attributes</span><div class="field-value muted">None</div></div>`}
     </div>
     ${statesHtml}
+    ${cat ? `<div class="doc-section"><h2>Cells <span class="count">${Object.keys(cat.cells).length}</span></h2><div id="cells-slot" class="cells"></div></div>` : ""}
     <div class="doc-section">
       <h2>Relationships</h2>
       <div class="edge-columns">
@@ -380,6 +422,7 @@ function renderDocument(res) {
       </div>
     </div>`;
 
+  if (cat) fillCells(cat.id);
   $("#doc-body").querySelectorAll("[data-walk]").forEach((btn) => {
     btn.addEventListener("click", () => openDocument(btn.getAttribute("data-walk")));
   });
@@ -391,6 +434,96 @@ function renderDocument(res) {
       openDocument(step.id);
     });
   });
+}
+
+/* ——— Media (every filled cell of the project, as a grid) ——— */
+
+function renderMedia() {
+  const grid = $("#media-body");
+  const cat = state.catalogue;
+  const sel = $("#media-kind");
+  if (!cat) {
+    grid.innerHTML = `<p class="pane-empty">Nothing in this project's catalogue yet. Import a stream to fill it.</p>`;
+    sel.innerHTML = "";
+    $("#media-count").textContent = "";
+    return;
+  }
+  if (!sel.options.length) {
+    sel.innerHTML =
+      `<option value="">All kinds</option>` +
+      cat.kinds.map((k) => `<option value="${esc(k.id)}">${esc(k.label || k.id)} (${k.count})</option>`).join("");
+    sel.addEventListener("change", renderMedia);
+    $("#media-filter").addEventListener("input", renderMedia);
+  }
+  const kind = sel.value;
+  const q = $("#media-filter").value.trim().toLowerCase();
+  const rows = [];
+  for (const e of cat.entities) {
+    if ((kind && e.kind !== kind) || (q && !`${e.name} ${e.id}`.toLowerCase().includes(q))) continue;
+    for (const [name, c] of Object.entries(e.cells)) rows.push([e, name, c]);
+  }
+  $("#media-count").textContent = `${rows.length} cells`;
+  grid.innerHTML = "";
+  for (const [e, name, c] of rows.slice(0, 600)) {
+    const fig = cellFigure(e, name, c, { link: true });
+    fig.tabIndex = 0;
+    fig.addEventListener("click", async () => {
+      showTool("structure");
+      await selectStructure(structureItem("all"), { skipDesk: true });
+      openDocument(e.id, { reset: true });
+    });
+    grid.appendChild(fig);
+  }
+  if (rows.length > 600) {
+    const more = document.createElement("p");
+    more.className = "pane-empty";
+    more.textContent = `Showing the first 600 of ${rows.length}; narrow with the filters.`;
+    grid.appendChild(more);
+  }
+}
+
+/* ——— Changes (change sets) ——— */
+
+async function renderChanges() {
+  const ul = $("#changes-list");
+  ul.innerHTML = `<li><p class="pane-empty">Loading…</p></li>`;
+  try {
+    const res = await api.changesets({ limit: 200 });
+    ul.innerHTML = "";
+    if (!res.changesets.length) {
+      ul.innerHTML = `<li><p class="pane-empty">No imports yet.</p></li>`;
+      return;
+    }
+    for (const c of res.changesets) {
+      const moved = Object.values(c.counts || {}).reduce(
+        (n, r) => n + (r.created || 0) + (r.updated || 0) + (r.deleted || 0), 0);
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerHTML = `<span class="doc-title">${esc(c.origin)} <span class="chip">${esc(c.kind)}</span>${
+        c.run_id ? ` <span class="chip">${esc(c.run_id)}</span>` : ""}</span>
+        <span class="doc-meta">${esc(c.time)} · ${esc(c.principal || "—")} · ${moved} changed · ${esc(c.id)}</span>`;
+      const detail = document.createElement("pre");
+      detail.className = "ops-log";
+      detail.hidden = true;
+      btn.addEventListener("click", async () => {
+        if (detail.hidden && !detail.dataset.loaded) {
+          const full = await api.changeset(c.id);
+          detail.textContent =
+            (full.note ? `${full.note}\n\n` : "") +
+            (full.changes.length
+              ? full.changes.map((x) => `${x.change.padEnd(8)} ${x.record.padEnd(7)} ${x.key}`).join("\n")
+              : "no records changed");
+          detail.dataset.loaded = "1";
+        }
+        detail.hidden = !detail.hidden;
+      });
+      li.append(btn, detail);
+      ul.appendChild(li);
+    }
+  } catch (err) {
+    ul.innerHTML = `<li><p class="pane-empty">${esc(err)}</p></li>`;
+  }
 }
 
 /* ——— Runs ——— */
@@ -479,6 +612,7 @@ async function renderUniverses() {
     const res = await api.cmsUniverses(repoRoot() || null);
     list.innerHTML = "";
     dl.innerHTML = "";
+    if (state.fixed && (res.universes || []).length) $("#form-cms-open").universe.value = res.universes[0];
     for (const id of res.universes || []) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -547,9 +681,72 @@ async function loadOpsNames() {
   }
 }
 
+async function loadCatalogue() {
+  try {
+    state.catalogue = await api.catalogue();
+  } catch {
+    state.catalogue = null; // not a catalogue project (a FOLK-style universe)
+  }
+}
+
+function catalogueEntity(id) {
+  return state.catalogue?.entities.find((e) => e.id === id) || null;
+}
+
+/** An image for a cell, fetched on demand (the first time it scrolls into view). */
+function lazyThumb(img, sha) {
+  const load = () =>
+    api.blobUrl(sha).then(
+      (u) => (img.src = u),
+      () => img.classList.add("broken")
+    );
+  if (!("IntersectionObserver" in window)) return load();
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) {
+      io.disconnect();
+      load();
+    }
+  });
+  io.observe(img);
+}
+
+function cellFigure(entity, stateName, cell, { link = false } = {}) {
+  const fig = document.createElement("figure");
+  fig.className = "cell-fig";
+  const dims = cell.media?.width ? `${cell.media.width}×${cell.media.height}` : "";
+  const frames = cell.media?.frames ? ` · ${cell.media.frames} frames` : "";
+  fig.innerHTML = `<div class="thumb"><img alt="${esc(entity.name)} ${esc(stateName)}" /></div>
+    <figcaption><strong>${esc(link ? entity.name : stateName)}</strong>
+    <span class="meta">${esc(link ? stateName : dims + frames)}</span></figcaption>`;
+  lazyThumb(fig.querySelector("img"), cell.sha256);
+  return fig;
+}
+
+function fillCells(entityId) {
+  const slot = $("#cells-slot");
+  const ent = catalogueEntity(entityId);
+  if (!slot || !ent) return;
+  const names = Object.keys(ent.cells);
+  if (!names.length) {
+    slot.innerHTML = `<p class="pane-empty">No cells filled yet</p>`;
+    return;
+  }
+  slot.innerHTML = "";
+  for (const name of names) {
+    const c = ent.cells[name];
+    const fig = cellFigure(ent, name, c);
+    const meta = document.createElement("div");
+    meta.className = "cell-meta meta";
+    meta.textContent = `sha256 ${c.sha256.slice(0, 12)}…${c.changeset ? ` · ${c.changeset}` : ""}`;
+    fig.appendChild(meta);
+    slot.appendChild(fig);
+  }
+}
+
 async function refresh() {
   const st = await api.status();
   setWorkspaceChrome(st);
+  await loadCatalogue();
   if (st.cms?.open || st.cms_open) {
     await loadEntities(structureItem(state.structureId).kind);
   }
@@ -656,6 +853,7 @@ function wire() {
   );
 
   $("#btn-runs-load")?.addEventListener("click", () => renderRuns());
+  $("#btn-changes-load")?.addEventListener("click", () => renderChanges());
 
   $("#form-cms-ls").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -711,8 +909,16 @@ async function boot() {
   try {
     await api.health();
     await loadOpsNames();
-    const st = await refresh();
+    let st = await refresh();
     await renderUniverses();
+    if (!(st.cms?.open || st.cms_open) && state.fixed) {
+      // a hosted project has one universe of its own: open it rather than ask for a path
+      const unis = (await api.cmsUniverses(null)).universes || [];
+      if (unis.length === 1) {
+        await api.studioDo("open_universe", { universe: unis[0] });
+        st = await refresh();
+      }
+    }
     if (st.cms?.open || st.cms_open) {
       $("#pane-list").hidden = false;
       await selectStructure(structureItem("all"));

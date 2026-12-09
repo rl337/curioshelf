@@ -34,6 +34,8 @@ PATH_ROUTES = {
     "/project/close",
     "/sources/import",
     "/cms/media-add",
+    "/cms/open-run",  # opens a run folder by id under a path
+    "/cms/execute",  # any registered CMS op, many of which take paths
 }
 
 

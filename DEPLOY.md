@@ -116,6 +116,16 @@ For a private network where every client is yours, make the client certificate t
             -e CURIOSHELF_TLS_CLIENT_CA=/tls/ca.crt -e CURIOSHELF_TLS_ALLOW_CN=curioshelf-client \
             curioshelf
 
+## Where a project's data lives (universes)
+
+A project's catalogue (status ladder, kinds, entities, cells and their change-set stamps) is one sqlite file, its **universe**: `<project>/c23s/universes/<project>.sqlite` (in the Docker image that is `/data/database/<name>/c23s/universes/`). Blobs stay content-addressed under the files folder. The Studio lists and opens only the sqlite files in that folder; a hosted server never accepts a path from a client. A project that still has the older JSON catalogue (`config/kind_entities.json`) is migrated on first start: the sqlite file is written and the JSON entity file is renamed `kind_entities.json.migrated` (keep it as a backup, it is not read again).
+
+On a server fixed to a project (`--project`, and every project behind the hub) the browser UI shows Structure (the project's own kinds with counts, entities, their cells as images), Media (a grid of every filled cell) and Changes (the change-set log). The FOLK-only tabs (Runs, Editorial, Interactive, Ops) and the verbs that take server paths or run code (`open_project`, `create_project`, `import_manifest`, `run_tool`, `/cms/execute`, `/cms/open-run`) are not available there.
+
+`GET /api/v1/catalogue` returns the kinds (with counts and completeness) and every entity with its cells (no bytes); blobs are served with a real image type, so `<img>` works, and a sandbox policy.
+
+In a browser behind mutual TLS, install the client certificate (a `.p12` made from the client cert and key) and trust the CA; see the mutual TLS section.
+
 ## Change sets (who made a change)
 
 Every import that commits becomes a **change set**: a server-assigned id (`cs-20261208-091500-ab12cd`), an origin, the authenticated principal (from the token), the time, the counts, and the list of records that actually changed. They are kept in an append-only log (`<project>/config/changesets.jsonl`), and every cell an import creates or changes carries `changeset: <id>` (a cell an import leaves alone keeps the id of the change set that last touched it; the stamp is not part of the exported stream). Dry runs record nothing. A push that changes nothing still gets a change set, with no changes.

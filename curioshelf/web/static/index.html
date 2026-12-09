@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CurioShelf Studio</title>
   <link rel="stylesheet" href="/static/css/app.css" />
@@ -24,6 +25,7 @@
           <button type="button" class="tool" data-tool="runs" data-testid="tool-runs">Runs</button>
           <button type="button" class="tool" data-tool="editorial" data-testid="tool-editorial">Editorial</button>
           <button type="button" class="tool" data-tool="interactive" data-testid="tool-interactive">Interactive</button>
+          <button type="button" class="tool" data-tool="changes" data-testid="tool-changes">Changes</button>
           <button type="button" class="tool" data-tool="ops" data-testid="tool-ops">Ops</button>
         </nav>
       </div>
@@ -39,14 +41,14 @@
       <form id="form-cms-open" class="popover-form" data-testid="form-cms-open">
         <h2>Open universe</h2>
         <p class="hint">Universe is the CurioShelf project (Sanity workspace analogue).</p>
-        <label>Repo root
+        <label data-hosted-hide>Repo root
           <input name="repo_root" data-testid="cms-repo" value="/Users/richard/dev/finder-of-lost-keys" />
         </label>
         <label>Universe
           <input name="universe" required list="universe-names" data-testid="cms-universe" value="folk" />
         </label>
         <datalist id="universe-names"></datalist>
-        <label>Principal
+        <label data-hosted-hide>Principal
           <input name="principal" value="rafe.eggleston" data-testid="cms-principal" />
         </label>
         <label>Rev
@@ -120,8 +122,12 @@
     <main class="tool-root" id="tool-media" hidden data-testid="tool-panel-media">
       <div class="single-pane">
         <header class="pane-header"><h1>Media</h1></header>
-        <p class="lede">CAS media library + product tools (sprite generation via <code>sprites.*</code>). Browse/attach deepens in Phase B; tools run through StudioDesk / <code>/api/v1/tools</code>.</p>
-        <div id="media-body" class="pane-body"></div>
+        <div class="media-bar">
+          <select id="media-kind" data-testid="media-kind" aria-label="Kind"></select>
+          <input type="search" id="media-filter" data-testid="media-filter" placeholder="Filter by name" />
+          <span class="meta" id="media-count"></span>
+        </div>
+        <div id="media-body" class="media-grid" data-testid="media-grid"></div>
       </div>
     </main>
 
@@ -156,6 +162,14 @@
       <div class="single-pane">
         <header class="pane-header"><h1>Interactive</h1></header>
         <p class="lede">Game / dialogue / quest graphs. Phase B — walk edges from Structure documents for now.</p>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-changes" hidden data-testid="tool-panel-changes">
+      <div class="single-pane">
+        <header class="pane-header"><h1>Changes</h1><button type="button" class="btn-ghost" id="btn-changes-load" data-testid="btn-changes-load">Reload</button></header>
+        <p class="lede">Every import is a change set: what made it (origin, run id), who, and what it changed.</p>
+        <ul class="doc-list" id="changes-list" data-testid="changes-list"></ul>
       </div>
     </main>
 

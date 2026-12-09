@@ -214,7 +214,7 @@ def load_kinds_file(path: Path) -> dict[str, Any]:
     return raw
 
 
-def read_project_kinds(project_root: Path) -> ProjectKinds:
+def _read_json_catalogue(project_root: Path) -> ProjectKinds:
     cfg = project_root / "curioshelf.json"
     data: dict[str, Any] = {}
     if cfg.is_file():
@@ -245,7 +245,7 @@ def read_project_kinds(project_root: Path) -> ProjectKinds:
     return pk
 
 
-def write_project_kinds(project_root: Path, kinds: ProjectKinds) -> None:
+def _write_json_catalogue(project_root: Path, kinds: ProjectKinds) -> None:
     cfg_path = project_root / "curioshelf.json"
     data: dict[str, Any] = {}
     if cfg_path.is_file():
@@ -263,3 +263,26 @@ def write_project_kinds(project_root: Path, kinds: ProjectKinds) -> None:
         + "\n",
         encoding="utf-8",
     )
+
+
+def read_project_kinds(project_root: Path) -> ProjectKinds:
+    """The project's catalogue: from its sqlite universe, migrating the older JSON files on first read."""
+    from curioshelf.kinds import sqlite_store as sq
+
+    project_root = Path(project_root)
+    if sq.has_catalogue(project_root):
+        return sq.load(project_root)
+    legacy = _read_json_catalogue(project_root)
+    if (project_root / "config" / "kind_entities.json").is_file():
+        try:
+            sq.migrate_legacy(project_root, legacy)
+        except OSError:
+            pass  # read-only volume: serve the JSON as it is
+    return legacy
+
+
+def write_project_kinds(project_root: Path, kinds: ProjectKinds) -> None:
+    """Write the catalogue to the project's sqlite universe (one transaction)."""
+    from curioshelf.kinds import sqlite_store as sq
+
+    sq.save(Path(project_root), kinds)

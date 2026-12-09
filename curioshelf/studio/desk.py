@@ -413,7 +413,13 @@ class StudioDesk:
 
     def close_universe(self) -> dict[str, Any]:
         self.session.app.close_cms_universe()
-        self.state = StudioState(rev=self.state.rev, log=self.state.log)
+        # closing a universe closes the view, not the project: keep the catalogue and root that imports work on
+        self.state = StudioState(
+            rev=self.state.rev,
+            log=self.state.log,
+            project_kinds=self.state.project_kinds,
+            project_root=self.state.project_root,
+        )
         return {"ok": True}
 
     def open_run(

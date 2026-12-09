@@ -445,8 +445,14 @@ class CurioShelfApplicationImpl(ApplicationInterface):
             self.logger.error("open_cms_universe: no repo_root or loaded project path")
             return False
         try:
+            # a project that keeps its universes in <project>/c23s/universes (the hosted layout) uses that folder
+            own = (root / "c23s" / "universes").is_dir()
             self._cms_session = CmsSession.open(
-                repo_root=root, universe=universe, principal=principal
+                repo_root=root,
+                universe=universe,
+                principal=principal,
+                c23s_root=root / "c23s" if own else None,
+                cas_root=root / "media" / "c23s-cas" if own else None,
             )
             self._cms_run_id = None
             self.emit_event("cms_opened", {"universe": universe, "repo_root": str(root)})

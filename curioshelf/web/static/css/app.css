@@ -651,3 +651,16 @@ input:focus, textarea:focus, select:focus {
 
 a { color: var(--accent); }
 code { font-family: var(--mono); font-size: 0.85em; }
+
+/* media grid + cells (project catalogue) */
+.media-bar { display: flex; gap: 8px; align-items: center; padding: 12px 16px; }
+.media-bar select, .media-bar input { padding: 6px 8px; border: 1px solid var(--border, #d8dce2); border-radius: 6px; font: inherit; }
+.media-grid, .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 12px 16px; }
+.cells { padding: 0; }
+.cell-fig { margin: 0; border: 1px solid var(--border, #e3e6ea); border-radius: 8px; padding: 8px; background: #fff; cursor: pointer; }
+.cell-fig .thumb { height: 110px; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(#f0f1f3 0% 25%, #fff 0% 50%) 0 0 / 14px 14px; border-radius: 4px; overflow: hidden; }
+.cell-fig img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; }
+.cell-fig img.broken { display: none; }
+.cell-fig figcaption { display: flex; flex-direction: column; margin-top: 6px; font-size: 12px; word-break: break-all; }
+.cell-fig .cell-meta { margin-top: 4px; }
+.chip { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--chip, #eef0f3); font-size: 11px; font-weight: 500; }
