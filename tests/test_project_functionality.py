@@ -69,12 +69,15 @@ class TestProjectCreation:
             assert app.is_project_loaded(), "Project should be loaded after creation"
             assert project_path.exists(), "Project directory should exist"
     
-    def test_create_project_failure(self):
+    def test_create_project_failure(self, tmp_path):
         """Test project creation failure handling"""
         app = CurioShelfApplicationImpl()
-        
-        # Try to create project in invalid location
-        invalid_path = Path("/invalid/path/that/does/not/exist")
+
+        # An invalid location that fails for every user, root included: a folder cannot be made
+        # underneath a regular file.  (A path like /invalid/... only fails when not running as root.)
+        blocker = tmp_path / "not-a-folder"
+        blocker.write_text("x")
+        invalid_path = blocker / "project"
         
         metadata = ProjectMetadata(
             name="Test Project",
