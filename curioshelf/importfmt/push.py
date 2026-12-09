@@ -135,6 +135,7 @@ def push(
     kind: str | None = None,
     run_id: str | None = None,
     note: str | None = None,
+    prune: bool = False,
     log: Callable[[str], None] = lambda _m: None,
 ) -> dict[str, Any]:
     """Upload what the server lacks, then import.  Returns the server's report (plus ``uploaded``/``blobs``)."""
@@ -181,6 +182,7 @@ def push(
             ("dry_run", dry_run),
             ("continue_on_error", continue_on_error),
             ("verify", verify),
+            ("prune", prune),
         )
         if v
     )

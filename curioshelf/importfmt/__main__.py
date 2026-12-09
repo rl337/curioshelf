@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
             action="store_true",
             help="re-hash every digest-referenced blob (slow)",
         )
+        p.add_argument(
+            "--prune",
+            action="store_true",
+            help="delete entities/cells of the kinds in the stream that the stream does not name",
+        )
         if name == "import":
             p.add_argument(
                 "-c",
@@ -91,6 +96,11 @@ def main(argv: list[str] | None = None) -> int:
         "--run-id", help="your own id for this run (a build number, a job id)"
     )
     pu.add_argument("--note", help="free text kept with the change set")
+    pu.add_argument(
+        "--prune",
+        action="store_true",
+        help="delete entities/cells of the kinds in the stream that the stream does not name",
+    )
     pu.add_argument("-c", "--continue-on-error", action="store_true")
     pu.add_argument("--verify", action="store_true")
     ns = ap.parse_args(argv)
@@ -126,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
                 kind=ns.kind,
                 run_id=ns.run_id,
                 note=ns.note,
+                prune=ns.prune,
                 log=lambda m: print(m, file=sys.stderr),
             )
         except PushError as exc:
@@ -153,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=ns.cmd == "check",
         continue_on_error=getattr(ns, "continue_on_error", False),
         verify=ns.verify,
+        prune=ns.prune,
     )
     json.dump(report.as_dict(), sys.stdout, indent=2)
     sys.stdout.write("\n")

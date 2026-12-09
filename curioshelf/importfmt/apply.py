@@ -91,6 +91,7 @@ def import_stream(
     kinds: ProjectKinds | None = None,
     save: Callable[[ProjectKinds], None] | None = None,
     changeset: str | None = None,
+    prune: bool = False,
 ) -> Report:
     """Import ``source`` (YAML text or file object) into the project at ``project_root``.
 
@@ -106,6 +107,10 @@ def import_stream(
 
     ``changeset`` is the id of the change set this import becomes; every cell it creates or changes is stamped with it
     (cells it leaves alone keep the stamp of the change set that last touched them).
+
+    ``prune`` makes the stream the whole truth for the kinds it mentions: after the puts, entities of those kinds that
+    the stream does not name are deleted, and so are cells of the surviving ones that it does not name.  Use it when
+    a producer regroups or renames what it exports, so the old shapes do not linger beside the new.
     """
     project_root = Path(project_root)
     stream = parse_stream(source)
@@ -144,6 +149,8 @@ def import_stream(
         for rec in stream.records:
             if rec.type == rtype and rec.op == op:
                 applier.apply(rec)
+    if prune:
+        applier.prune(stream.records)
 
     report.ok = not report.errors
     if (report.ok or continue_on_error) and not dry_run:
@@ -172,6 +179,22 @@ class _Applier:
             dry,
             allow_files,
         )
+
+    def prune(self, records: list[Record]) -> None:
+        puts = [r for r in records if r.op == "put"]
+        named = {r.data["id"]: r.data["kind"] for r in puts if r.type == "entity"}
+        cells = {(r.data["entity"], r.data["state"]) for r in puts if r.type == "cell"}
+        scope = set(named.values())
+        for eid, ent in list(self.kinds.entities.items()):
+            if ent.kind not in scope:
+                continue
+            if eid not in named:
+                del self.kinds.entities[eid]
+                self.report.bump("entity", "deleted", eid)
+                continue
+            for state in [s for s, v in ent.states.items() if v and (eid, s) not in cells]:
+                ent.states.pop(state)
+                self.report.bump("cell", "deleted", f"{eid}/{state}")
 
     def fail(self, rec: Record, msg: str) -> None:
         self.report.errors.append(Problem(rec.index, rec.key, msg))

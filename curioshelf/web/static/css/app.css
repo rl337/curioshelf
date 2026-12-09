@@ -664,3 +664,5 @@ code { font-family: var(--mono); font-size: 0.85em; }
 .cell-fig figcaption { display: flex; flex-direction: column; margin-top: 6px; font-size: 12px; word-break: break-all; }
 .cell-fig .cell-meta { margin-top: 4px; }
 .chip { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--chip, #eef0f3); font-size: 11px; font-weight: 500; }
+.variant-head { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); }
+.cell-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }

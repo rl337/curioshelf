@@ -732,14 +732,35 @@ function fillCells(entityId) {
     return;
   }
   slot.innerHTML = "";
+  // A cell named "<variant>.<view>" is one look of an object with several; plain names are the object's own views.
+  const groups = new Map();
   for (const name of names) {
-    const c = ent.cells[name];
-    const fig = cellFigure(ent, name, c);
-    const meta = document.createElement("div");
-    meta.className = "cell-meta meta";
-    meta.textContent = `sha256 ${c.sha256.slice(0, 12)}…${c.changeset ? ` · ${c.changeset}` : ""}`;
-    fig.appendChild(meta);
-    slot.appendChild(fig);
+    const dot = name.indexOf(".");
+    const variant = dot > 0 ? name.slice(0, dot) : "";
+    if (!groups.has(variant)) groups.set(variant, []);
+    groups.get(variant).push(name);
+  }
+  for (const [variant, list] of groups) {
+    let into = slot;
+    if (variant || groups.size > 1) {
+      const head = document.createElement("h4");
+      head.className = "variant-head";
+      head.textContent = variant || "default";
+      slot.appendChild(head);
+      into = document.createElement("div");
+      into.className = "cell-row";
+      slot.appendChild(into);
+    }
+    for (const name of list) {
+      const c = ent.cells[name];
+      const view = variant ? name.slice(variant.length + 1) : name;
+      const fig = cellFigure(ent, view, c);
+      const meta = document.createElement("div");
+      meta.className = "cell-meta meta";
+      meta.textContent = `sha256 ${c.sha256.slice(0, 12)}…${c.changeset ? ` · ${c.changeset}` : ""}`;
+      fig.appendChild(meta);
+      into.appendChild(fig);
+    }
   }
 }
 

@@ -77,8 +77,25 @@ class KindEntity:
     # state name → present artifact/evidence (truthy when filled)
     states: dict[str, Any] = field(default_factory=dict)
 
+    def variants(self) -> list[str]:
+        """Variant names of an object that holds several looks of one thing.
+
+        A cell named ``<variant>.<view>`` (``open.vector``) belongs to a variant; a plain ``<view>`` cell belongs to
+        the object itself.  An entity with no dotted cells has no variants.
+        """
+        return sorted({k.split(".", 1)[0] for k, v in self.states.items() if v and "." in k})
+
     def missing_states(self, template: KindTemplate) -> list[str]:
-        return [s.name for s in template.required_states if not self.states.get(s.name)]
+        """Required states not yet filled.  With variants, every variant needs every required view."""
+        variants = self.variants()
+        if not variants:
+            return [s.name for s in template.required_states if not self.states.get(s.name)]
+        return [
+            f"{v}.{s.name}"
+            for v in variants
+            for s in template.required_states
+            if not self.states.get(f"{v}.{s.name}")
+        ]
 
     def is_complete(self, template: KindTemplate) -> bool:
         return not self.missing_states(template)

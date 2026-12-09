@@ -98,6 +98,10 @@ async def import_records(
         None, description="the caller's own id for the run (a build number, a job id)"
     ),
     note: Optional[str] = Query(None, max_length=500),
+    prune: bool = Query(
+        False,
+        description="delete entities (and cells) of the kinds in the stream that the stream does not name",
+    ),
 ) -> JSONResponse:
     """Apply a stream.  200 with the report when it is clean, 422 with the same report when it is not."""
     desk, root = _open()
@@ -125,6 +129,7 @@ async def import_records(
                 kinds=desk.state.project_kinds,
                 save=adopt,
                 changeset=csid,
+                prune=prune,
             )
             out = report.as_dict()
             if report.committed and csid:
