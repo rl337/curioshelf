@@ -205,6 +205,12 @@ class StudioDesk:
 
     def _verbs(self) -> dict[str, Callable[..., dict[str, Any]]]:
         return {
+            "merge_into_object": self.merge_into_object,
+            "split_variant": self.split_variant,
+            "rename_variant": self.rename_variant,
+            "move_variant": self.move_variant,
+            "link_entities": self.link_entities,
+            "unlink_entities": self.unlink_entities,
             "open_universe": self.open_universe,
             "close_universe": self.close_universe,
             "open_run": self.open_run,
@@ -743,6 +749,83 @@ class StudioDesk:
         if self.state.tool == "interactive" or self.state.structure_id == kind:
             self._load_kind_documents(kind=kind)
         return {"ok": True, "entity": summary}
+
+    # -- repair: objects, variants and links (see curioshelf.kinds.repair) -------------------------------------------
+    def _repair(self, verb: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Run one repair on the open project.  ``dry_run`` previews; otherwise it is saved and becomes a change set."""
+        import hashlib
+        import json
+        from datetime import datetime, timezone
+
+        from curioshelf.importfmt import changesets as cs
+        from curioshelf.kinds.repair import WRITE_LOCK, RepairError, apply_operation
+
+        p = dict(params)
+        dry = bool(p.pop("dry_run", False))
+        meta = {
+            "origin": p.pop("origin", None) or "studio",
+            "kind": p.pop("kind", None) or "web-ui",
+            "run_id": p.pop("run_id", None),
+            "note": p.pop("note", None),
+            "principal": p.pop("principal", None),
+            "client": p.pop("client", None),
+        }
+        if not cs.valid_label(str(meta["origin"])) or meta["kind"] not in cs.KINDS:
+            return {"ok": False, "error": f"origin must be a short label and kind one of {list(cs.KINDS)}"}
+        if meta["run_id"] is not None and not cs.valid_label(str(meta["run_id"])):
+            return {"ok": False, "error": "run_id must be a short label"}
+        root = self.state.project_root or self.session.app.current_project_path
+        if root is None:
+            return {"ok": False, "error": "no project loaded"}
+        root = Path(root)
+        with WRITE_LOCK:
+            csid = None if dry else cs.new_id()
+            try:
+                work, out = apply_operation(self.state.project_kinds, verb, p, csid)
+            except RepairError as exc:
+                return {"ok": False, "error": str(exc)}
+            if not dry:
+                self.state.project_kinds = work
+                self.kinds_store.save(root, work)
+                op = json.dumps({"verb": verb, "params": p}, sort_keys=True, default=str)
+                cs.ChangeSetLog(root).append(
+                    {
+                        "id": csid,
+                        "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        **meta,
+                        "operation": {"verb": verb, "params": p},
+                        "stream_sha256": hashlib.sha256(op.encode()).hexdigest(),
+                        "counts": out.counts,
+                        "errors": 0,
+                        "changes": out.changes[: cs.MAX_CHANGES],
+                        "changes_truncated": len(out.changes) > cs.MAX_CHANGES,
+                    }
+                )
+        return {"ok": True, "dry_run": dry, "changeset": csid, "counts": out.counts, "changes": out.changes}
+
+    def merge_into_object(self, **params: Any) -> dict[str, Any]:
+        """Repair: fold entities into one object, each becoming a variant (object_id, members=[{entity, variant}])."""
+        return self._repair("merge_into_object", params)
+
+    def split_variant(self, **params: Any) -> dict[str, Any]:
+        """Repair: pull a variant out of an object into its own entity (object_id, variant, [new_id])."""
+        return self._repair("split_variant", params)
+
+    def rename_variant(self, **params: Any) -> dict[str, Any]:
+        """Repair: rename a variant of an object (object_id, variant, to)."""
+        return self._repair("rename_variant", params)
+
+    def move_variant(self, **params: Any) -> dict[str, Any]:
+        """Repair: move a variant to another object of the same kind (object_id, variant, to_object, [as_variant])."""
+        return self._repair("move_variant", params)
+
+    def link_entities(self, **params: Any) -> dict[str, Any]:
+        """Repair: point an entity at another by name (source, relation, target)."""
+        return self._repair("link_entities", params)
+
+    def unlink_entities(self, **params: Any) -> dict[str, Any]:
+        """Repair: remove a named link (source, relation)."""
+        return self._repair("unlink_entities", params)
 
     def query_completeness(
         self,

@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 
 from curioshelf.assets.cas import FilesystemCas
 from curioshelf.importfmt import changesets as cs
+from curioshelf.kinds.repair import WRITE_LOCK
 from curioshelf.importfmt import dump_stream, import_stream
 from curioshelf.web.session import get_session
 
@@ -38,9 +39,7 @@ MAX_BLOB = (
     int(os.environ.get("CURIOSHELF_MAX_BLOB_MB", "256")) * _MB
 )  # a blob is held in memory while it is checked
 MAX_STREAM = int(os.environ.get("CURIOSHELF_MAX_STREAM_MB", "64")) * _MB
-_write_lock = (
-    threading.Lock()
-)  # one import at a time; they read, check and replace the whole catalogue
+_write_lock = WRITE_LOCK  # one writer at a time (imports and repairs); they read, check and replace the whole catalogue
 
 
 def _open() -> tuple[Any, Path]:

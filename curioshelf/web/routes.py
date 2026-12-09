@@ -404,6 +404,23 @@ FIXED_VERBS = {
     "query_completeness",
     "open_facet",
     "list_tools",
+    # repairs: reshape the catalogue (objects, variants, links); they never touch a path or run code
+    "merge_into_object",
+    "split_variant",
+    "rename_variant",
+    "move_variant",
+    "link_entities",
+    "unlink_entities",
+}
+
+
+REPAIR_VERBS = {
+    "merge_into_object",
+    "split_variant",
+    "rename_variant",
+    "move_variant",
+    "link_entities",
+    "unlink_entities",
 }
 
 
@@ -424,6 +441,9 @@ def studio_do(body: StudioDo, request: Request) -> dict[str, Any]:
                 raise HTTPException(404, f"no universe {params.get('universe')!r} in this project")
             params["repo_root"] = str(s.fixed_project)
             params["principal"] = request.headers.get("x-curioshelf-principal") or "studio"
+    if body.verb in REPAIR_VERBS:
+        params["principal"] = request.headers.get("x-curioshelf-principal") or None
+        params["client"] = request.client.host if request.client else None
     result = s.desk.do(body.verb, **params)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result)
