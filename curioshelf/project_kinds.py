@@ -127,6 +127,10 @@ class ProjectKinds:
     status_ladder: tuple[str, ...] = DEFAULT_STATUS_LADDER
     templates: dict[str, KindTemplate] = field(default_factory=dict)
     entities: dict[str, KindEntity] = field(default_factory=dict)
+    # locale id -> registry entry (label, fallback, dir, plurals, selectors, source, overlay); see curioshelf/l10n/catalogue.py
+    locales: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # (key, variant, locale) -> {text, state, source_hash, entity?, ...extras}
+    strings: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
 
     def kind_ids(self) -> list[str]:
         return sorted(self.templates)

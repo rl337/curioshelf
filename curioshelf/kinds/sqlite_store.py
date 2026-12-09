@@ -24,6 +24,12 @@ _PK_SCHEMA = """
 CREATE TABLE IF NOT EXISTS pk_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pk_kinds (kind_id TEXT PRIMARY KEY, body_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pk_entities (entity_id TEXT PRIMARY KEY, body_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pk_locales (locale_id TEXT PRIMARY KEY, body_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pk_strings (
+    key TEXT NOT NULL, variant TEXT NOT NULL, locale TEXT NOT NULL, body_json TEXT NOT NULL,
+    PRIMARY KEY (key, variant, locale)
+);
+CREATE INDEX IF NOT EXISTS pk_strings_locale ON pk_strings (locale);
 """
 _BAD = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -82,6 +88,10 @@ def load(project_root: Path) -> ProjectKinds:
         for r in conn.execute("SELECT * FROM pk_entities ORDER BY entity_id"):
             body = json.loads(r["body_json"])
             pk.entities[r["entity_id"]] = KindEntity.from_dict({**body, "id": r["entity_id"]})
+        for r in conn.execute("SELECT * FROM pk_locales ORDER BY locale_id"):
+            pk.locales[r["locale_id"]] = json.loads(r["body_json"])
+        for r in conn.execute("SELECT * FROM pk_strings ORDER BY locale, key, variant"):
+            pk.strings[(r["key"], r["variant"], r["locale"])] = json.loads(r["body_json"])
     return pk
 
 
@@ -89,7 +99,7 @@ def save(project_root: Path, kinds: ProjectKinds) -> None:
     conn = _connect(db_path(project_root))
     try:
         conn.execute("BEGIN IMMEDIATE")
-        for t in ("pk_meta", "pk_kinds", "pk_entities", "cells", "entity_states", "entities"):
+        for t in ("pk_meta", "pk_kinds", "pk_entities", "pk_locales", "pk_strings", "cells", "entity_states", "entities"):
             conn.execute(f"DELETE FROM {t}")  # noqa: S608 - fixed names
         conn.execute("DELETE FROM artifacts WHERE jurisdiction='catalogue'")
         conn.execute(
@@ -106,6 +116,14 @@ def save(project_root: Path, kinds: ProjectKinds) -> None:
                 (eid, json.dumps(e.to_dict(), sort_keys=True)),
             )
             _project(conn, e)
+        conn.executemany(
+            "INSERT INTO pk_locales VALUES (?, ?)",
+            [(i, json.dumps(d, sort_keys=True)) for i, d in sorted(kinds.locales.items())],
+        )
+        conn.executemany(
+            "INSERT INTO pk_strings VALUES (?, ?, ?, ?)",
+            [(k, v, loc, json.dumps(row, sort_keys=True)) for (k, v, loc), row in sorted(kinds.strings.items())],
+        )
         conn.commit()
     except BaseException:
         conn.rollback()

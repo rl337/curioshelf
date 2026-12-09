@@ -280,6 +280,41 @@ def export_records() -> Response:
     return Response(text, media_type="text/yaml; charset=utf-8")
 
 
+@router.get("/locales")
+def locales() -> dict[str, Any]:
+    """The locale registry with each locale's completeness (own / stale / fallback / missing against the source)."""
+    from curioshelf.l10n import catalogue as L
+
+    desk, _ = _open()
+    with _write_lock:
+        k = desk.state.project_kinds
+        return {
+            "source": L.source_locale(k),
+            "locales": [
+                {"id": i, **k.locales[i], "completeness": c}
+                for i, c in zip(sorted(k.locales), L.completeness_all(k))
+            ],
+        }
+
+
+@router.get("/l10n/{locale}")
+def l10n_table(locale: str, effective: bool = False, include_stale: bool = True, work: bool = False) -> dict[str, Any]:
+    """One locale as ``{key#variant: text}`` (what the host writes to its own ``l10n/<locale>.json``).
+
+    ``effective`` fills gaps from the fallback chain; ``work`` lists what still needs translating or review instead."""
+    from curioshelf.l10n import catalogue as L
+
+    desk, _ = _open()
+    loc = L.normalise_locale(locale)
+    with _write_lock:
+        k = desk.state.project_kinds
+        if loc not in k.locales:
+            raise HTTPException(404, f"no locale {loc!r}")
+        if work:
+            return L.completeness(k, loc)
+        return {"locale": loc, "table": L.export_table(k, loc, effective=effective, include_stale=include_stale)}
+
+
 @router.post("/blobs/missing")
 async def blobs_missing(request: Request) -> dict[str, Any]:
     """Which of these digests is not in the store yet (so a client uploads only those)."""

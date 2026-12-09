@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from curioshelf.assets.cas import FilesystemCas
+from curioshelf.l10n import catalogue as L
 from curioshelf.importfmt.records import (
     Problem,
     Record,
@@ -41,6 +42,7 @@ _CELL_RESERVED = {
     "changeset",
 }
 _ENTITY_RESERVED = {"id", "kind", "name", "status", "metadata", "links"}
+_STRING_RESERVED = {"key", "variant", "locale", "text", "state", "source_hash", "entity"}
 
 
 @dataclass
@@ -142,13 +144,20 @@ def import_stream(
         changeset,
     )
 
-    phases = [("delete", t) for t in ("cell", "entity", "kind")] + [
-        ("put", t) for t in ("kind", "entity", "cell")
+    phases = [("delete", t) for t in ("cell", "string", "entity", "kind", "locale")] + [
+        ("put", t) for t in ("kind", "locale", "entity", "string", "cell")
     ]
     for op, rtype in phases:
-        for rec in stream.records:
-            if rec.type == rtype and rec.op == op:
-                applier.apply(rec)
+        batch = [r for r in stream.records if r.type == rtype and r.op == op]
+        if rtype == "string" and op == "put":
+            # the source locale first, so a translation's source_hash is taken from the source text of this same stream
+            src = L.source_locale(kinds)
+            batch.sort(key=lambda r: (L.normalise_locale(r.data["locale"]) != src, r.index))
+        for rec in batch:
+            applier.apply(rec)
+    if any(r.type in ("locale", "string") for r in stream.records):
+        for message in L.registry_problems(kinds):
+            report.errors.append(Problem(0, "locales", message))
     if prune:
         applier.prune(stream.records)
 
@@ -195,6 +204,15 @@ class _Applier:
             for state in [s for s, v in ent.states.items() if v and (eid, s) not in cells]:
                 ent.states.pop(state)
                 self.report.bump("cell", "deleted", f"{eid}/{state}")
+        named_strings = {
+            (r.data["key"], r.data.get("variant", ""), L.normalise_locale(r.data["locale"]))
+            for r in puts
+            if r.type == "string"
+        }
+        scope_locales = {k[2] for k in named_strings}
+        for ident in [k for k in self.kinds.strings if k[2] in scope_locales and k not in named_strings]:
+            del self.kinds.strings[ident]
+            self.report.bump("string", "deleted", _string_key(*ident))
 
     def fail(self, rec: Record, msg: str) -> None:
         self.report.errors.append(Problem(rec.index, rec.key, msg))
@@ -272,6 +290,80 @@ class _Applier:
             "entity", _change(before and before.to_dict(), ent.to_dict()), eid
         )
 
+    # -- locales and strings -------------------------------------------
+    def _locale(self, rec: Record) -> None:
+        d = rec.data
+        lid = L.normalise_locale(d["id"])
+        before = self.kinds.locales.get(lid)
+        if rec.op == "delete":
+            if before is None:
+                return self.fail(rec, "cannot delete: no such locale")
+            held = sum(1 for k in self.kinds.strings if k[2] == lid)
+            users = sorted(i for i, v in self.kinds.locales.items() if v.get("fallback") == lid)
+            if held or users:
+                return self.fail(rec, f"cannot delete: {held} strings and fallbacks {users} still use it")
+            del self.kinds.locales[lid]
+            return self.report.bump("locale", "deleted", lid)
+        body: dict[str, Any] = {
+            "label": d.get("label") or lid,
+            "dir": d.get("dir", "ltr"),
+            "source": bool(d.get("source", False)),
+            "overlay": bool(d.get("overlay", False)),
+            "plurals": list(d.get("plurals") or []),
+            "selectors": list(d.get("selectors") or []),
+        }
+        if d.get("fallback"):
+            body["fallback"] = L.normalise_locale(d["fallback"])
+        if lid != d["id"]:
+            self.report.warnings.append(Problem(rec.index, rec.key, f"locale id normalised to {lid}"))
+        self.kinds.locales[lid] = body
+        self.report.bump("locale", _change(before, body), lid)
+
+    def _string(self, rec: Record) -> None:
+        d = rec.data
+        key, variant = d["key"], d.get("variant", "")
+        loc = L.normalise_locale(d["locale"])
+        ident = (key, variant, loc)
+        before = self.kinds.strings.get(ident)
+        if rec.op == "delete":
+            if before is None:
+                return self.fail(rec, "cannot delete: no such string")
+            del self.kinds.strings[ident]
+            return self.report.bump("string", "deleted", _string_key(*ident))
+        if loc not in self.kinds.locales:
+            return self.fail(rec, f"unknown locale {loc!r} (declare a locale record)")
+        if d.get("entity") and d["entity"] not in self.kinds.entities:
+            return self.fail(rec, f"unknown entity {d['entity']!r}")
+        src = L.source_locale(self.kinds)
+        is_source = loc == src
+        source_row = None if is_source else self.kinds.strings.get((key, variant, src))
+        if source_row is None and not is_source:
+            # a plural category the source language lacks (few, many) is compared with the source's closest form
+            head = variant.rpartition(".")[0]
+            for tail in ("other", "one"):
+                source_row = self.kinds.strings.get((key, f"{head}.{tail}" if head else tail, src))
+                if source_row:
+                    break
+            source_row = source_row or self.kinds.strings.get((key, "", src))
+        if source_row is not None and not is_source:
+            want, got = L.placeholders(source_row["text"]), L.placeholders(d["text"])
+            if want != got:
+                return self.fail(rec, f"placeholders {got} do not match the source's {want}")
+        row: dict[str, Any] = {"text": d["text"], "state": d.get("state") or ("source" if is_source else "machine")}
+        if not is_source:
+            current = self.kinds.strings.get((key, variant, src))
+            if d.get("source_hash"):
+                row["source_hash"] = d["source_hash"]
+            elif before and before["text"] == d["text"] and before.get("source_hash"):
+                row["source_hash"] = before["source_hash"]  # same text as before: keep what it was made against
+            elif current:
+                row["source_hash"] = L.hash_text(current["text"])
+        if d.get("entity"):
+            row["entity"] = d["entity"]
+        row.update({k: v for k, v in d.items() if k not in _STRING_RESERVED})
+        self.kinds.strings[ident] = row
+        self.report.bump("string", _change(before, row), _string_key(*ident))
+
     # -- cells ---------------------------------------------------------
     def _cell(self, rec: Record) -> None:
         d = rec.data
@@ -335,6 +427,10 @@ class _Applier:
             if raw is None or hashlib.sha256(raw).hexdigest() != digest:
                 return self.fail(rec, f"blob {digest} is corrupt")
         return digest
+
+
+def _string_key(key: str, variant: str, locale: str) -> str:
+    return f"{locale}:{L.join_key(key, variant)}"
 
 
 def _change(before: Any, after: Any) -> str:

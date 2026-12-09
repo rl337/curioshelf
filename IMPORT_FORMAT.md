@@ -1,4 +1,4 @@
-# CurioShelf import format — `curioshelf-import/1`
+# CurioShelf import format — `curioshelf-import/1` and `/2`
 
 A CurioShelf project's catalogue (kinds, entities, cells) as a **stream of YAML
 documents, one record per document** — the same idea as LDIF for LDAP. It is the
@@ -97,6 +97,55 @@ Every record may carry `op: put` (default) or `op: delete`; a delete needs only 
    not silently treated as a tip. They arrive in a later spec version with generation recipes.
 7. A cell may use a `state` that its kind does not list (e.g. `strip`, `vector`); listed
    states are the *required* ones used for completeness.
+
+## `curioshelf-import/2`: locales and strings
+
+`/2` is `/1` plus two records, for text that has languages. A header with `spec: curioshelf-import/2` allows them; a `/1`
+stream that contains them is rejected, and an export is written as `/2` only when the project has locales or strings (so
+existing streams stay byte-identical).
+
+```yaml
+---
+record: locale
+id: pt-PT                   # BCP-47 with hyphens; underscores and case are normalised (a warning says so)
+label: Portuguese (Portugal)
+fallback: pt                # one step up the chain; absent = end of the chain
+source: false               # exactly one locale of the project is the source
+dir: ltr                    # ltr | rtl
+plurals: [one, many, other] # categories a complete translation needs (the host supplies them, e.g. from CLDR)
+selectors: [gender]         # extra selectors the language uses; plural is always implied
+overlay: false              # true = a sparse layer such as en-US-tts: never counted as missing
+---
+record: string
+key: dialogues.wake-up.a.text
+variant: woman.other        # optional selector path; for a host key `a.b#one` the key is a.b and the variant one
+locale: de
+text: "..."
+state: machine              # source | machine | model-reviewed | disputed | human-reviewed
+source_hash: 9f2c1a7e0b3d  # hash of the source text this was made against; computed if absent (see below)
+entity: scene-cabin         # optional: the object the text belongs to
+context: "Robin, waking"    # any other field is kept (placeholders, max_length, speaker, ...)
+```
+
+- A **string** is identified by `(key, variant, locale)`; `op: delete` takes the same key. It must name a declared locale
+  (and, if given, an existing entity). A non-source string must have **the same `{placeholders}`** as the source string of
+  the same key and variant (a plural category the source lacks, such as `few`, is compared with the source's `other`).
+- `source_hash` makes **staleness** visible: a translation whose `source_hash` differs from the hash of the source text now
+  is `stale` (still shown, flagged for review). If a record omits it, the importer takes the hash of the current source
+  text, except that re-importing the *same text* keeps the hash it had, so a re-push cannot silently make a stale string
+  fresh. The source locale's strings are applied first within a stream, so a translation in the same stream is made
+  against the new source.
+- **Order, idempotency and all-or-nothing** are as in `/1`. Deletes: strings, then locales (a locale in use cannot be
+  deleted). The registry is checked after the puts: exactly one source locale, every `fallback` declared, no cycles.
+- **`--prune`** also removes strings, but only in the locales the stream names strings for, so a host that sends just its
+  source locale never deletes the translations CurioShelf holds.
+- **Resolver** (`curioshelf.l10n.catalogue.resolve`): for a locale and a string the effective text and its origin:
+  `own`, `stale`, `fallback` (supplied by the nearest locale on the chain: a work item, not a success), `base` (the same
+  for an overlay, not a gap) or `missing`. Completeness for a locale counts these over the source's strings, with plural
+  variants replaced by the categories the locale's `plurals` demands.
+- **Reading back**: `python -m curioshelf.importfmt locales --project P [--work LOCALE]` and
+  `export-locale LOCALE --project P [--effective] [--fresh-only]` (a `{key#variant: text}` JSON table, sorted); over HTTP
+  `GET /api/v1/locales` and `GET /api/v1/l10n/<locale>[?effective=true&include_stale=false&work=true]`.
 
 ## Moving an instance (local → remote)
 

@@ -5,10 +5,11 @@ Spec: IMPORT_FORMAT.md.  ``python -m curioshelf.importfmt --help`` for the CLI.
 
 from curioshelf.importfmt.apply import Report, import_stream
 from curioshelf.importfmt.export import dump_stream, export_project, export_records
-from curioshelf.importfmt.records import SPEC, Problem, Stream, parse_stream
+from curioshelf.importfmt.records import SPEC, SPEC2, Problem, Stream, parse_stream
 
 __all__ = [
     "SPEC",
+    "SPEC2",
     "Problem",
     "Report",
     "Stream",

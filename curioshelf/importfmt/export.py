@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from curioshelf.importfmt.records import SPEC
+from curioshelf.importfmt.records import SPEC, SPEC2
 from curioshelf.project_kinds import ProjectKinds, read_project_kinds
 
 _KNOWN_CELL = {"sha256", "measurement", "provenance", "changeset"}
@@ -23,7 +23,7 @@ _KNOWN_CELL = {"sha256", "measurement", "provenance", "changeset"}
 def export_records(
     kinds: ProjectKinds, source: dict[str, Any] | None = None
 ) -> Iterator[dict[str, Any]]:
-    header: dict[str, Any] = {"spec": SPEC}
+    header: dict[str, Any] = {"spec": SPEC2 if (kinds.locales or kinds.strings) else SPEC}
     if source:
         header["source"] = dict(source)
     header["status_ladder"] = list(kinds.status_ladder)
@@ -45,6 +45,23 @@ def export_records(
             rec["metadata_keys"] = list(t.metadata_keys)
         yield rec
 
+    for lid in sorted(kinds.locales):
+        d = kinds.locales[lid]
+        rec = {"record": "locale", "id": lid, "label": d.get("label") or lid}
+        if d.get("fallback"):
+            rec["fallback"] = d["fallback"]
+        if d.get("source"):
+            rec["source"] = True
+        if d.get("dir", "ltr") != "ltr":
+            rec["dir"] = d["dir"]
+        if d.get("plurals"):
+            rec["plurals"] = list(d["plurals"])
+        if d.get("selectors"):
+            rec["selectors"] = list(d["selectors"])
+        if d.get("overlay"):
+            rec["overlay"] = True
+        yield rec
+
     for eid in sorted(kinds.entities):
         e = kinds.entities[eid]
         meta = dict(e.metadata)
@@ -60,6 +77,20 @@ def export_records(
             rec["links"] = dict(sorted(links.items()))
         if meta:
             rec["metadata"] = _sorted(meta)
+        yield rec
+
+    for key, variant, loc in sorted(kinds.strings, key=lambda i: (i[2], i[0], i[1])):
+        row = kinds.strings[(key, variant, loc)]
+        rec = {"record": "string", "key": key}
+        if variant:
+            rec["variant"] = variant
+        rec.update({"locale": loc, "text": row["text"], "state": row.get("state", "machine")})
+        if row.get("source_hash"):
+            rec["source_hash"] = row["source_hash"]
+        if row.get("entity"):
+            rec["entity"] = row["entity"]
+        for k in sorted(set(row) - {"text", "state", "source_hash", "entity"}):
+            rec[k] = row[k]
         yield rec
 
     for eid in sorted(kinds.entities):

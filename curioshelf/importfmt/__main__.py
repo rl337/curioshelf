@@ -51,6 +51,14 @@ def main(argv: list[str] | None = None) -> int:
             )
     ex = sub.add_parser("export", help="write the project as a stream on stdout")
     ex.add_argument("--project", required=True, type=Path)
+    lo = sub.add_parser("locales", help="the locale registry with each locale's completeness, as JSON")
+    lo.add_argument("--project", required=True, type=Path)
+    lo.add_argument("--work", metavar="LOCALE", help="list what LOCALE still needs (stale, fallback, missing)")
+    el = sub.add_parser("export-locale", help="one locale as a {key#variant: text} JSON table on stdout")
+    el.add_argument("locale")
+    el.add_argument("--project", required=True, type=Path)
+    el.add_argument("--effective", action="store_true", help="fill gaps from the fallback chain")
+    el.add_argument("--fresh-only", action="store_true", help="leave out stale strings")
     pu = sub.add_parser(
         "push", help="send a stream and its blobs to a running CurioShelf server"
     )
@@ -145,6 +153,27 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(report, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return 0 if report.get("ok") else 1
+
+    if ns.cmd in ("locales", "export-locale"):
+        from curioshelf.l10n import catalogue as L
+        from curioshelf.project_kinds import read_project_kinds
+
+        kinds = read_project_kinds(ns.project)
+        if ns.cmd == "locales":
+            out: object = (
+                L.completeness(kinds, L.normalise_locale(ns.work))
+                if ns.work
+                else {"source": L.source_locale(kinds), "locales": L.completeness_all(kinds)}
+            )
+        else:
+            loc = L.normalise_locale(ns.locale)
+            if loc not in kinds.locales:
+                print(f"no locale {loc!r}", file=sys.stderr)
+                return 1
+            out = L.export_table(kinds, loc, effective=ns.effective, include_stale=not ns.fresh_only)
+        json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
+        sys.stdout.write("\n")
+        return 0
 
     if ns.cmd == "export":
         sys.stdout.write(export_project(ns.project))

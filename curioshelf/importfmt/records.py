@@ -20,7 +20,10 @@ except AttributeError:  # pragma: no cover - libyaml not installed
     _Loader = yaml.SafeLoader
 
 SPEC = "curioshelf-import/1"
-RECORD_TYPES = ("kind", "entity", "cell")
+SPEC2 = "curioshelf-import/2"  # /1 plus the locale and string records
+SPECS = (SPEC, SPEC2)
+RECORD_TYPES = ("kind", "entity", "cell", "locale", "string")
+V2_RECORDS = ("locale", "string")
 OPS = ("put", "delete")
 SUPPORTED_ROLES = ("tip",)
 _DIGEST = re.compile(r"^(?:sha256:)?([0-9a-f]{64})$")
@@ -50,6 +53,9 @@ class Record:
         d = self.data
         if self.type == "cell":
             return f"cell:{d.get('entity')}/{d.get('state')}/{d.get('role', 'tip')}"
+        if self.type == "string":
+            v = f"#{d['variant']}" if d.get("variant") else ""
+            return f"string:{d.get('key')}{v}@{d.get('locale')}"
         return f"{self.type}:{d.get('id')}"
 
 
@@ -91,9 +97,9 @@ def parse_stream(source: str | Iterable[str]) -> Stream:
 
 
 def _header(doc: Any, out: Stream) -> None:
-    if not isinstance(doc, dict) or doc.get("spec") != SPEC:
+    if not isinstance(doc, dict) or doc.get("spec") not in SPECS:
         out.errors.append(
-            Problem(0, "header", f"first document must be a mapping with spec: {SPEC}")
+            Problem(0, "header", f"first document must be a mapping with spec: {SPEC} or {SPEC2}")
         )
         return
     out.header = dict(doc)
@@ -120,6 +126,9 @@ def _record(index: int, doc: Any, out: Stream) -> None:
             )
         )
         return
+    if rtype in V2_RECORDS and out.header.get("spec") != SPEC2:
+        out.errors.append(Problem(index, "?", f"{rtype} records need spec: {SPEC2} in the header"))
+        return
     op = doc.get("op", "put")
     data = {k: v for k, v in doc.items() if k not in ("record", "op")}
     rec = Record(index=index, type=rtype, op=op, data=data)
@@ -140,12 +149,15 @@ def _record(index: int, doc: Any, out: Stream) -> None:
 
 
 _KIND_FIELDS = {"id", "label", "states", "metadata_keys"}
+_LOCALE_FIELDS = {"id", "label", "fallback", "source", "dir", "plurals", "selectors", "overlay"}
 
 
 def _unknown_fields(rec: Record) -> list[str]:
     # Entities and cells keep unknown fields (metadata / cell extras); kinds cannot.
     if rec.type == "kind":
         return sorted(set(rec.data) - _KIND_FIELDS)
+    if rec.type == "locale":
+        return sorted(set(rec.data) - _LOCALE_FIELDS)
     return []
 
 
@@ -179,10 +191,14 @@ def _check(rec: Record) -> list[str]:
                 if f in d and not isinstance(d[f], dict):
                     errs.append(f"{f} must be a mapping")
         return errs
+    if rec.type == "string":
+        return _check_string(rec)
     if not isinstance(d.get("id"), str) or not d.get("id"):
         errs.append("id is required (non-empty string)")
     if rec.op == "delete":
         return errs
+    if rec.type == "locale":
+        return errs + _check_locale(d)
     if rec.type == "kind":
         states = d.get("states", [])
         if not isinstance(states, list):
@@ -204,4 +220,48 @@ def _check(rec: Record) -> list[str]:
             and all(isinstance(v, str) for v in d["links"].values())
         ):
             errs.append("links must be a mapping of link name -> entity id")
+    return errs
+
+
+def _check_locale(d: dict[str, Any]) -> list[str]:
+    from curioshelf.l10n.catalogue import DIRECTIONS, PLURAL_CATEGORIES
+
+    errs: list[str] = []
+    if d.get("dir", "ltr") not in DIRECTIONS:
+        errs.append(f"dir must be one of {list(DIRECTIONS)}")
+    for f in ("plurals", "selectors"):
+        if f in d and not (isinstance(d[f], list) and all(isinstance(x, str) for x in d[f])):
+            errs.append(f"{f} must be a list of strings")
+    if isinstance(d.get("plurals"), list):
+        bad = [c for c in d["plurals"] if c not in PLURAL_CATEGORIES]
+        if bad:
+            errs.append(f"plurals must come from {list(PLURAL_CATEGORIES)}, got {bad}")
+    for f in ("source", "overlay"):
+        if f in d and not isinstance(d[f], bool):
+            errs.append(f"{f} must be true or false")
+    if "fallback" in d and d["fallback"] is not None and not isinstance(d["fallback"], str):
+        errs.append("fallback must be a locale id")
+    return errs
+
+
+def _check_string(rec: Record) -> list[str]:
+    from curioshelf.l10n.catalogue import STATES
+
+    d = rec.data
+    errs: list[str] = []
+    for f in ("key", "locale"):
+        if not isinstance(d.get(f), str) or not d.get(f):
+            errs.append(f"{f} is required (non-empty string)")
+    if "variant" in d and not isinstance(d["variant"], str):
+        errs.append("variant must be a string (a selector path such as one or woman.other)")
+    if rec.op == "delete":
+        return errs
+    if not isinstance(d.get("text"), str):
+        errs.append("text is required (a string; quote it if YAML would read it as another type)")
+    if d.get("state", "machine") not in STATES:
+        errs.append(f"state must be one of {list(STATES)}")
+    if "source_hash" in d and not isinstance(d["source_hash"], str):
+        errs.append("source_hash must be a string (quote it: an all-digit value is read by YAML as a number)")
+    if "entity" in d and not isinstance(d["entity"], str):
+        errs.append("entity must be an entity id")
     return errs
