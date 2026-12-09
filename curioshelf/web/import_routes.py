@@ -254,7 +254,15 @@ def catalogue() -> dict[str, Any]:
             if isinstance(c, dict) and c.get("sha256")
         }
         entities.append(
-            {"id": e.id, "kind": e.kind, "name": e.name, "status": e.status, "cells": cells}
+            {
+                "id": e.id,
+                "kind": e.kind,
+                "name": e.name,
+                "status": e.status,
+                "cells": cells,
+                "links": dict(e.metadata.get("links") or {}),
+                "variants": e.variants(),
+            }
         )
     return {
         "universe": universe_id(root),

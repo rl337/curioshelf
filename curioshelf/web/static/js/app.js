@@ -34,6 +34,7 @@ const state = {
   cms: { open: false },
   fixed: false, // a server fixed to one project (hosted): no server paths, no FOLK-only tools
   catalogue: null, // kinds, entities and cells of the project (GET /catalogue)
+  picked: new Set(), // entities ticked in the list, to be grouped into one object
 };
 
 /** The Structure list for a project catalogue: its own kinds, with counts. */
@@ -274,6 +275,19 @@ function renderDocList() {
   empty.hidden = true;
   for (const e of rows) {
     const li = document.createElement("li");
+    if (state.catalogue) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "pick";
+      box.title = "Tick entities to group them into one object";
+      box.checked = state.picked.has(e.id);
+      box.addEventListener("change", () => {
+        if (box.checked) state.picked.add(e.id);
+        else state.picked.delete(e.id);
+        renderGroupBar();
+      });
+      li.appendChild(box);
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.classList.toggle("active", state.selectedId === e.id);
@@ -284,6 +298,185 @@ function renderDocList() {
     li.appendChild(btn);
     list.appendChild(li);
   }
+}
+
+function renderGroupBar() {
+  const n = state.picked.size;
+  $("#group-bar").hidden = !state.catalogue || n === 0;
+  $("#group-count").textContent = `${n} selected`;
+}
+
+/* ——— Repair: facets into objects, objects back into facets, links ——— */
+
+/** The longest shared prefix of the ids, trimmed back to a separator: robin-walk-1, robin-idle -> robin. */
+function commonObjectId(ids) {
+  if (!ids.length) return "";
+  let p = ids[0];
+  for (const id of ids) while (!id.startsWith(p)) p = p.slice(0, -1);
+  p = p.replace(/[-_.:]+$/, "");
+  return ids.length > 1 && p ? p : ids[0];
+}
+
+function groupSpec(ids) {
+  const object = commonObjectId(ids);
+  return {
+    verb: "merge_into_object",
+    title: "Group into one object",
+    help: "Each entity becomes a variant of the object: its cells become <variant>.<view> and the entity itself goes away.",
+    fields: [{ name: "object_id", label: "Object id", value: object }],
+    members: ids.map((id) => ({
+      entity: id,
+      variant: id.startsWith(object + "-") ? id.slice(object.length + 1) : id === object ? "base" : id,
+    })),
+  };
+}
+
+function openRepair(spec) {
+  $("#pane-document").hidden = false;
+  $("#doc-footer").hidden = true;
+  const members = (spec.members || [])
+    .map(
+      (m, i) => `<div class="repair-row"><code>${esc(m.entity)}</code> becomes variant
+        <input data-member="${i}" value="${esc(m.variant)}" /></div>`
+    )
+    .join("");
+  const fields = (spec.fields || [])
+    .map(
+      (f) => `<label class="repair-field"><span>${esc(f.label)}</span>
+        <input data-field="${esc(f.name)}" value="${esc(f.value ?? "")}" ${f.readonly ? "readonly" : ""} /></label>`
+    )
+    .join("");
+  $("#doc-body").innerHTML = `
+    <h1 class="doc-title-lg">${esc(spec.title)}</h1>
+    <p class="muted">${esc(spec.help || "")}</p>
+    <div class="repair-form">${fields}${members}</div>
+    <div class="repair-actions">
+      <button type="button" id="repair-preview">Preview</button>
+      <button type="button" id="repair-apply" class="primary">Apply</button>
+      <button type="button" id="repair-cancel" class="quiet">Cancel</button>
+    </div>
+    <pre class="repair-result" id="repair-result"></pre>`;
+  const collect = () => {
+    const params = { ...(spec.fixed || {}) };
+    $("#doc-body").querySelectorAll("[data-field]").forEach((i) => (params[i.dataset.field] = i.value.trim()));
+    if (spec.members) {
+      params.members = spec.members.map((m, i) => ({
+        entity: m.entity,
+        variant: $(`#doc-body [data-member="${i}"]`).value.trim(),
+      }));
+    }
+    return params;
+  };
+  const run = async (dry) => {
+    const out = $("#repair-result");
+    out.textContent = "…";
+    try {
+      const res = await api.studioDo(spec.verb, { ...collect(), dry_run: dry, origin: "studio-ui" });
+      const c = res.counts || {};
+      const sum = Object.entries(c)
+        .map(([t, r]) => `${t}: ` + Object.entries(r).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", "))
+        .join("\n");
+      out.textContent = `${dry ? "Preview (nothing changed)" : "Done"}\n${sum}\n\n` +
+        (res.changes || []).slice(0, 60).map((x) => `${x.what.padEnd(8)} ${x.type} ${x.key}`).join("\n");
+      if (!dry) {
+        state.picked.clear();
+        renderGroupBar();
+        toast(`Saved as ${res.changeset}`);
+        await refresh();
+        const target = spec.after || collect().object_id || collect().source;
+        if (target && catalogueEntity(target)) openDocument(target, { reset: true });
+      }
+    } catch (err) {
+      const d = err?.data?.detail?.error || err?.data?.detail || err?.message || err;
+      out.textContent = `Not done: ${typeof d === "string" ? d : JSON.stringify(d)}`;
+    }
+  };
+  $("#repair-preview").addEventListener("click", () => run(true));
+  $("#repair-apply").addEventListener("click", () => run(false));
+  $("#repair-cancel").addEventListener("click", () =>
+    state.selectedId ? openDocument(state.selectedId, { reset: true }) : ($("#pane-document").hidden = true)
+  );
+}
+
+function repairButtons(cat) {
+  const bits = [];
+  if (!cat.variants?.length) {
+    bits.push(`<button type="button" data-repair="group">Group into object…</button>`);
+  }
+  bits.push(`<button type="button" data-repair="link">Add link…</button>`);
+  const links = Object.entries(cat.links || {})
+    .map(
+      ([rel, to]) => `<li><span class="meta">${esc(rel)}</span> → <a href="#" data-walk="${esc(to)}">${esc(to)}</a>
+        <button type="button" class="quiet" data-unlink="${esc(rel)}">Remove</button></li>`
+    )
+    .join("");
+  return `<div class="doc-section"><h2>Repair</h2><div class="repair-actions">${bits.join("")}</div>
+    ${links ? `<ul class="link-list">${links}</ul>` : ""}</div>`;
+}
+
+function wireRepair(cat) {
+  const body = $("#doc-body");
+  body.querySelector('[data-repair="group"]')?.addEventListener("click", () => {
+    const ids = [...new Set([cat.id, ...state.picked])];
+    openRepair(groupSpec(ids));
+  });
+  body.querySelector('[data-repair="link"]')?.addEventListener("click", () =>
+    openRepair({
+      verb: "link_entities",
+      title: `Link ${cat.id}`,
+      help: "Point this entity at another by a named relation (for example next).",
+      fields: [
+        { name: "source", label: "From", value: cat.id, readonly: true },
+        { name: "relation", label: "Relation", value: "next" },
+        { name: "target", label: "To (entity id)", value: "" },
+      ],
+    })
+  );
+  body.querySelectorAll("[data-unlink]").forEach((b) =>
+    b.addEventListener("click", () =>
+      openRepair({
+        verb: "unlink_entities",
+        title: `Remove ${b.dataset.unlink} link`,
+        fields: [
+          { name: "source", label: "From", value: cat.id, readonly: true },
+          { name: "relation", label: "Relation", value: b.dataset.unlink, readonly: true },
+        ],
+      })
+    )
+  );
+  body.querySelectorAll("[data-variant-op]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const variant = b.dataset.variant;
+      const op = b.dataset.variantOp;
+      const common = [
+        { name: "object_id", label: "Object", value: cat.id, readonly: true },
+        { name: "variant", label: "Variant", value: variant, readonly: true },
+      ];
+      if (op === "split")
+        openRepair({
+          verb: "split_variant",
+          title: `Split ${variant} out of ${cat.id}`,
+          help: "The variant becomes an entity of its own again.",
+          fields: [...common, { name: "new_id", label: "New entity id", value: `${cat.id}-${variant}` }],
+          after: `${cat.id}-${variant}`,
+        });
+      else if (op === "rename")
+        openRepair({
+          verb: "rename_variant",
+          title: `Rename ${variant}`,
+          fields: [...common, { name: "to", label: "New name", value: variant }],
+          after: cat.id,
+        });
+      else
+        openRepair({
+          verb: "move_variant",
+          title: `Move ${variant} to another object`,
+          help: "The destination must already exist and be the same kind.",
+          fields: [...common, { name: "to_object", label: "Move to object", value: "" }, { name: "as_variant", label: "As variant (optional)", value: variant }],
+          after: cat.id,
+        });
+    })
+  );
 }
 
 async function openDocument(id, { reset = false } = {}) {
@@ -408,6 +601,7 @@ function renderDocument(res) {
     </div>
     ${statesHtml}
     ${cat ? `<div class="doc-section"><h2>Cells <span class="count">${Object.keys(cat.cells).length}</span></h2><div id="cells-slot" class="cells"></div></div>` : ""}
+    ${cat ? repairButtons(cat) : ""}
     <div class="doc-section">
       <h2>Relationships</h2>
       <div class="edge-columns">
@@ -422,7 +616,10 @@ function renderDocument(res) {
       </div>
     </div>`;
 
-  if (cat) fillCells(cat.id);
+  if (cat) {
+    fillCells(cat.id);
+    wireRepair(cat);
+  }
   $("#doc-body").querySelectorAll("[data-walk]").forEach((btn) => {
     btn.addEventListener("click", () => openDocument(btn.getAttribute("data-walk")));
   });
@@ -745,7 +942,10 @@ function fillCells(entityId) {
     if (variant || groups.size > 1) {
       const head = document.createElement("h4");
       head.className = "variant-head";
-      head.textContent = variant || "default";
+      head.innerHTML = `<span>${esc(variant || "default")}</span>` + (variant
+        ? ` <span class="variant-ops"><button type="button" class="quiet" data-variant-op="split" data-variant="${esc(variant)}">Split out</button>
+            <button type="button" class="quiet" data-variant-op="rename" data-variant="${esc(variant)}">Rename</button>
+            <button type="button" class="quiet" data-variant-op="move" data-variant="${esc(variant)}">Move</button></span>` : "");
       slot.appendChild(head);
       into = document.createElement("div");
       into.className = "cell-row";
@@ -793,6 +993,12 @@ function wire() {
     setPopover(false);
   });
 
+  $("#group-go").addEventListener("click", () => openRepair(groupSpec([...state.picked])));
+  $("#group-clear").addEventListener("click", () => {
+    state.picked.clear();
+    renderGroupBar();
+    renderDocList();
+  });
   $("#btn-search").addEventListener("click", () => setSearch(true));
   $("#search-overlay").addEventListener("click", (e) => {
     if (e.target === $("#search-overlay")) setSearch(false);

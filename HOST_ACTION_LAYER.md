@@ -127,3 +127,24 @@ pip install -e /path/to/curioshelf[web]
 ```
 
 CurioShelf does not import host packages. Hosts depend on CurioShelf only.
+
+## Repairs: objects, variants and links
+
+An *object* is one entity whose looks are *variants* (cells named `<variant>.<view>`, extras under
+`metadata.variants.<variant>`). When data was imported as separate entities per look, or grouped wrongly, these verbs
+reshape the catalogue. They run through `/studio/do` (also on a hosted server), take `dry_run: true` to preview, and every
+committed one is a change set (`kind: web-ui`, the server-stamped principal, `origin` you supply or `studio`).
+
+| Verb | Params | Effect |
+|---|---|---|
+| `merge_into_object` | `object_id`, `members: [{entity, variant}]` | Each member becomes a variant; its cells become `<variant>.<view>`, extras move under `metadata.variants`, the member is removed, links to it now point at the object. Members must be one kind and not already objects. An existing object of that id gains the variants. |
+| `split_variant` | `object_id`, `variant`, `new_id?` | The reverse: the variant becomes an entity of its own. |
+| `rename_variant` | `object_id`, `variant`, `to` | |
+| `move_variant` | `object_id`, `variant`, `to_object`, `as_variant?` | To another object of the same kind. |
+| `link_entities` / `unlink_entities` | `source`, `relation`, `target?` | Named link in `metadata.links`. |
+
+In the web UI: tick entities in a list and choose **Group into object…**; an object's variants offer **Split out / Rename /
+Move**; an entity has **Add link…** and **Remove**.
+
+A producer that regroups (like Pale Blue Dot's exporter) should push with `--prune`; a manual repair is overwritten by the
+next export if the producer's own rules still disagree, so fix the rules too.

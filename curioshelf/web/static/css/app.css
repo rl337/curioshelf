@@ -666,3 +666,19 @@ code { font-family: var(--mono); font-size: 0.85em; }
 .chip { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--chip, #eef0f3); font-size: 11px; font-weight: 500; }
 .variant-head { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); }
 .cell-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.group-bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #eef4ff; border-bottom: 1px solid var(--border, #e3e6ea); font-size: 13px; }
+.group-bar button { font-size: 12px; }
+.doc-list li { display: flex; align-items: center; }
+.doc-list li > button { flex: 1; min-width: 0; text-align: left; }
+.doc-list li .pick { margin: 0 4px 0 8px; }
+.variant-ops { margin-left: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.variant-ops button, button.quiet { background: none; border: none; color: #3b6fd4; cursor: pointer; padding: 0 4px; font-size: 12px; }
+.repair-form { display: grid; gap: 8px; max-width: 640px; margin: 12px 0; }
+.repair-field { display: grid; grid-template-columns: 170px 1fr; gap: 8px; align-items: center; font-size: 13px; }
+.repair-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.repair-form input { padding: 4px 8px; border: 1px solid var(--border, #cfd4da); border-radius: 4px; }
+.repair-actions { display: flex; gap: 8px; margin: 8px 0; }
+.repair-actions button { padding: 5px 12px; border: 1px solid var(--border, #cfd4da); border-radius: 6px; background: #fff; cursor: pointer; }
+.repair-actions button.primary { background: #3b6fd4; color: #fff; border-color: #3b6fd4; }
+.repair-result { background: #f6f7f9; padding: 10px; border-radius: 6px; font-size: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.link-list { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
