@@ -148,6 +148,8 @@ export const api = {
   studioObserve: () => request("GET", "/studio/observe"),
   studioVerbs: () => request("GET", "/studio/verbs"),
   catalogue: () => request("GET", "/catalogue"),
+  locales: () => request("GET", "/locales"),
+  l10nView: (locale, params) => request("GET", `/l10n-view/${encodeURIComponent(locale)}${qs(params)}`),
   changesets: (params) => request("GET", `/changesets${qs(params)}`),
   changeset: (id) => request("GET", `/changesets/${encodeURIComponent(id)}`),
   /** A blob as an object URL (fetched with the token, so it works with token auth as well as mutual TLS). */

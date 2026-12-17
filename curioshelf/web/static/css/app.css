@@ -682,3 +682,11 @@ code { font-family: var(--mono); font-size: 0.85em; }
 .repair-actions button.primary { background: #3b6fd4; color: #fff; border-color: #3b6fd4; }
 .repair-result { background: #f6f7f9; padding: 10px; border-radius: 6px; font-size: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
 .link-list { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
+
+.l10n-table { overflow: auto; max-height: calc(100vh - 220px); }
+.l10n-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.l10n-table th { text-align: left; position: sticky; top: 0; background: var(--bg, #fff); border-bottom: 1px solid var(--border, #ddd); padding: 6px 8px; }
+.l10n-table td { vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--border, #eee); }
+.l10n-table .mono { font-family: "IBM Plex Mono", monospace; font-size: 12px; word-break: break-all; }
+.l10n-stale, .l10n-missing { background: #fde8d8; }
+.l10n-fallback, .l10n-base { background: #e8eefc; }

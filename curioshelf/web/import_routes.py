@@ -297,6 +297,20 @@ def locales() -> dict[str, Any]:
         }
 
 
+@router.get("/l10n-view/{locale}")
+def l10n_view(locale: str, origin: str = "", scope: str = "", q: str = "", offset: int = 0, limit: int = 200) -> dict[str, Any]:
+    """The rows a person reviews for one locale (see ``catalogue.view``); ``origin``, ``scope`` and ``q`` filter them."""
+    from curioshelf.l10n import catalogue as L
+
+    desk, _ = _open()
+    loc = L.normalise_locale(locale)
+    with _write_lock:
+        k = desk.state.project_kinds
+        if loc not in k.locales:
+            raise HTTPException(404, f"no locale {loc!r}")
+        return L.view(k, loc, origin=origin, scope=scope, q=q, offset=offset, limit=limit)
+
+
 @router.get("/l10n/{locale}")
 def l10n_table(locale: str, effective: bool = False, include_stale: bool = True, work: bool = False) -> dict[str, Any]:
     """One locale as ``{key#variant: text}`` (what the host writes to its own ``l10n/<locale>.json``).

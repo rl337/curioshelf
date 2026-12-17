@@ -22,6 +22,7 @@
         <nav class="tool-nav" aria-label="Tools">
           <button type="button" class="tool active" data-tool="structure" data-testid="tool-structure">Structure</button>
           <button type="button" class="tool" data-tool="media" data-testid="tool-media">Media</button>
+          <button type="button" class="tool" data-tool="l10n" data-testid="tool-l10n">Localization</button>
           <button type="button" class="tool" data-tool="runs" data-testid="tool-runs">Runs</button>
           <button type="button" class="tool" data-tool="editorial" data-testid="tool-editorial">Editorial</button>
           <button type="button" class="tool" data-tool="interactive" data-testid="tool-interactive">Interactive</button>
@@ -133,6 +134,24 @@
           <span class="meta" id="media-count"></span>
         </div>
         <div id="media-body" class="media-grid" data-testid="media-grid"></div>
+      </div>
+    </main>
+
+    <main class="tool-root" id="tool-l10n" hidden data-testid="tool-panel-l10n">
+      <div class="single-pane">
+        <header class="pane-header"><h1>Localization</h1><span class="meta" id="l10n-count"></span></header>
+        <div class="media-bar">
+          <select id="l10n-locale" data-testid="l10n-locale" aria-label="Locale"></select>
+          <select id="l10n-origin" data-testid="l10n-origin" aria-label="Status">
+            <option value="">All statuses</option><option value="own">Own</option><option value="stale">Stale</option>
+            <option value="fallback">Fallback</option><option value="base">Base</option><option value="missing">Missing</option>
+          </select>
+          <select id="l10n-scope" data-testid="l10n-scope" aria-label="Scope"></select>
+          <input type="search" id="l10n-q" data-testid="l10n-q" placeholder="Search key or text" />
+        </div>
+        <p class="meta" id="l10n-summary" data-testid="l10n-summary"></p>
+        <div id="l10n-body" class="l10n-table" data-testid="l10n-table"></div>
+        <button type="button" class="btn-ghost" id="l10n-more" data-testid="l10n-more" hidden>Show more</button>
       </div>
     </main>
 

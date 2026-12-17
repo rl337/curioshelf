@@ -136,6 +136,7 @@ function showTool(name) {
   });
   if (name === "runs") renderRuns();
   if (name === "media") renderMedia();
+  if (name === "l10n") renderL10n();
   if (name === "changes") renderChanges();
   if (name === "ops") loadOpsNames();
 }
@@ -1159,3 +1160,71 @@ async function boot() {
 }
 
 boot();
+
+
+// ---- Localization: locales with completeness, and one locale's rows (source | text | status | state) ----
+const l10n = { loaded: false, offset: 0, pageSize: 200 };
+
+async function renderL10n(reset = true) {
+  const sel = $("#l10n-locale");
+  if (!l10n.loaded) {
+    try {
+      const res = await api.locales();
+      sel.innerHTML = "";
+      for (const l of res.locales) {
+        const c = l.completeness || {};
+        const o = document.createElement("option");
+        o.value = l.id;
+        o.textContent = l.source || l.overlay
+          ? `${l.id} · ${l.label}${l.source ? " (source)" : ""}`
+          : `${l.id} · ${l.label} · ${c.own}/${c.expected}` +
+            (c.stale ? ` · ${c.stale} stale` : "") + (c.fallback ? ` · ${c.fallback} fallback` : "") +
+            (c.missing ? ` · ${c.missing} missing` : "");
+        sel.appendChild(o);
+      }
+      if (res.source) sel.value = res.source;
+      for (const id of ["l10n-locale", "l10n-origin", "l10n-scope"]) $(`#${id}`).addEventListener("change", () => renderL10n());
+      let t;
+      $("#l10n-q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => renderL10n(), 250); });
+      $("#l10n-more").addEventListener("click", () => renderL10n(false));
+      l10n.loaded = true;
+    } catch (err) {
+      $("#l10n-summary").textContent = String(err);
+      return;
+    }
+  }
+  if (reset) l10n.offset = 0;
+  const body = $("#l10n-body");
+  if (reset) body.innerHTML = "";
+  try {
+    const v = await api.l10nView(sel.value, {
+      origin: $("#l10n-origin").value, scope: $("#l10n-scope").value, q: $("#l10n-q").value,
+      offset: l10n.offset, limit: l10n.pageSize,
+    });
+    const scopeSel = $("#l10n-scope");
+    if (reset && scopeSel.dataset.locale !== v.locale) {
+      const keep = scopeSel.value;
+      scopeSel.innerHTML = `<option value="">All scopes</option>` + v.scopes.map((x) => `<option>${esc(x)}</option>`).join("");
+      scopeSel.value = v.scopes.includes(keep) ? keep : "";
+      scopeSel.dataset.locale = v.locale;
+    }
+    if (!body.firstChild) {
+      body.innerHTML = `<table><thead><tr><th>Key</th><th>Source</th><th>${esc(v.locale)}</th><th>Status</th><th>State</th></tr></thead><tbody></tbody></table>`;
+    }
+    const tb = $("tbody", body);
+    for (const r of v.rows) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="mono">${esc(r.key)}${r.entity ? ` <span class="chip">${esc(r.entity)}</span>` : ""}</td>
+        <td>${esc(r.source ?? "")}</td><td${r.origin === "missing" ? ' class="meta"' : ""}>${esc(r.text ?? "—")}</td>
+        <td><span class="chip l10n-${esc(r.origin)}">${esc(r.origin)}${r.from && r.from !== v.locale ? ` ← ${esc(r.from)}` : ""}</span></td>
+        <td>${esc(r.state ?? "")}</td>`;
+      tb.appendChild(tr);
+    }
+    l10n.offset += v.rows.length;
+    $("#l10n-count").textContent = `${v.total} strings`;
+    $("#l10n-summary").textContent = v.total ? `Showing ${l10n.offset} of ${v.total}` : "No strings match.";
+    $("#l10n-more").hidden = l10n.offset >= v.total;
+  } catch (err) {
+    $("#l10n-summary").textContent = String(err);
+  }
+}

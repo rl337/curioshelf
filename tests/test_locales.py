@@ -265,3 +265,19 @@ def test_read_api_over_http(tmp_path):
             urllib.request.urlopen(url + "/api/v1/l10n/xx", timeout=5)
     finally:
         proc.kill()
+
+
+def test_view_lists_review_rows_with_origin_and_filters(proj):
+    from curioshelf.l10n import catalogue as L
+    text = (BASE.replace(s("ui.hello", "en", "Hello {name}"), s("ui.hello", "en", "Hello {name}") + s("ui.bye", "en", "Bye"))
+            + s("ui.hello", "de", "Hallo {name}", state="machine"))
+    assert import_stream(text, project_root=proj).ok
+    k = kinds(proj)
+    v = L.view(k, "de")
+    by = {r["key"]: r for r in v["rows"]}
+    assert v["scopes"] == ["items", "ui"] and by["ui.hello"]["origin"] == "own" and by["ui.hello"]["state"] == "machine"
+    assert by["ui.bye"]["origin"] == "fallback" and by["ui.bye"]["source"] == "Bye" and by["ui.bye"]["from"] == "en"
+    assert L.view(k, "de", origin="fallback")["total"] == v["total"] - 1
+    assert L.view(k, "de", scope="ui")["total"] == 2 and L.view(k, "de", q="hallo")["total"] == 1
+    assert L.view(k, "de", limit=1)["rows"][0]["key"] == v["rows"][0]["key"] and L.view(k, "de", offset=1)["total"] == v["total"]
+    assert L.view(k, "en")["total"] == 4 and L.view(k, "en-US-tts")["total"] == 0

@@ -238,3 +238,34 @@ def export_table(kinds: ProjectKinds, locale: str, *, effective: bool = False, i
                 continue
             out[join_key(key, variant)] = row["text"]
     return {k: out[k] for k in sorted(out)}
+
+
+def view(kinds: ProjectKinds, locale: str, *, origin: str = "", scope: str = "", q: str = "", offset: int = 0, limit: int = 200) -> dict[str, Any]:
+    """The rows a person reviews for one locale: key, source text, the effective text, where it came from and its state.
+
+    ``origin`` filters to own | stale | fallback | base | missing; ``scope`` to the key's first segment; ``q`` to a substring
+    of the key or either text.  Source and overlay locales list the strings they hold."""
+    src = source_locale(kinds)
+    direct = locale == src or bool(kinds.locales.get(locale, {}).get("overlay"))
+    pairs = sorted((key, var) for key, var, lc in kinds.strings if lc == locale) if direct else expected(kinds, locale)
+    scopes = sorted({key.split(".", 1)[0] for key, _ in pairs})
+    needle = q.lower()
+    rows: list[dict[str, Any]] = []
+    for key, var in pairs:
+        if scope and key.split(".", 1)[0] != scope:
+            continue
+        r = resolve(kinds, key, var, locale)
+        if origin and r.origin != origin:
+            continue
+        base = string(kinds, key, var, src) if src else None
+        if base is None and src:
+            head, _, last = var.rpartition(".")
+            base = string(kinds, key, f"{head}.other" if head else "other", src)
+        source_text = base["text"] if base else None
+        if needle and needle not in key.lower() and needle not in (source_text or "").lower() and needle not in (r.text or "").lower():
+            continue
+        own = string(kinds, key, var, locale)
+        rows.append({"key": join_key(key, var), "source": source_text, "text": r.text, "origin": r.origin, "from": r.locale,
+                     "state": r.state, "entity": (own or base or {}).get("entity")})
+    limit = max(1, min(limit, 1000))
+    return {"locale": locale, "source": src, "total": len(rows), "offset": offset, "scopes": scopes, "rows": rows[offset:offset + limit]}
