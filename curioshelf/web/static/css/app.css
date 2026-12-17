@@ -690,3 +690,9 @@ code { font-family: var(--mono); font-size: 0.85em; }
 .l10n-table .mono { font-family: "IBM Plex Mono", monospace; font-size: 12px; word-break: break-all; }
 .l10n-stale, .l10n-missing { background: #fde8d8; }
 .l10n-fallback, .l10n-base { background: #e8eefc; }
+
+.cell-fig .thumb.audio { background: linear-gradient(90deg, #dbe7fb var(--played, 0%), #f4f6f9 var(--played, 0%)); }
+.cell-fig .play { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border, #cfd4dc); background: #fff; font-size: 16px; cursor: pointer; }
+.cell-fig .play:hover { background: var(--accent-soft, #eef4ff); }
+.cell-fig .play.playing { background: var(--accent-soft, #eef4ff); border-color: var(--accent, #3b6fd4); }
+.cell-fig .play.broken { opacity: .45; cursor: not-allowed; }

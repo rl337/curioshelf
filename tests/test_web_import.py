@@ -193,3 +193,20 @@ def test_it_needs_an_open_project_and_limits_body_sizes(tmp_path, monkeypatch):
     assert client.post("/api/v1/import", content=HEADER + KIND).status_code == 413
     monkeypatch.setattr(import_routes, "MAX_BLOB", 3)
     assert put(client, PNG_A).status_code == 413
+
+
+def test_a_caf_blob_is_typed_and_comes_back_as_wav_on_request(server):
+    import struct
+
+    client, _, _ = server
+    desc = struct.pack(">d4sIIIII", 8000, b"lpcm", 2, 2, 1, 1, 16)
+    pcm = struct.pack("<4h", 0, 100, -100, 5)
+    caf = (b"caff" + struct.pack(">HH", 1, 0) + b"desc" + struct.pack(">q", 32) + desc
+           + b"data" + struct.pack(">q", len(pcm) + 4) + b"\0\0\0\0" + pcm)
+    assert put(client, caf).status_code == 200
+    digest = hashlib.sha256(caf).hexdigest()
+    raw = client.get(f"/api/v1/blobs/{digest}")
+    assert raw.headers["content-type"].startswith("audio/x-caf") and raw.content == caf
+    wav = client.get(f"/api/v1/blobs/{digest}?as=wav")
+    assert wav.headers["content-type"].startswith("audio/wav") and wav.content[:4] == b"RIFF" and wav.content.endswith(pcm)
+    assert client.get(f"/api/v1/blobs/{hashlib.sha256(PNG_A).hexdigest()}?as=wav").status_code == 404

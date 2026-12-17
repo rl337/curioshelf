@@ -908,9 +908,78 @@ function lazyThumb(img, sha) {
   io.observe(img);
 }
 
+/** A sound cell: its view is named `audio`, or it carries a length and no size. */
+function isAudioCell(stateName, cell) {
+  return stateName.split(".").pop() === "audio" || (cell.media?.duration != null && !cell.media?.width);
+}
+
+function audioMeta(media = {}) {
+  const bits = [];
+  if (media.duration != null) bits.push(`${media.duration < 10 ? media.duration.toFixed(2) : media.duration.toFixed(1)} s`);
+  if (media.sample_rate) bits.push(`${media.sample_rate / 1000} kHz`);
+  if (media.channels) bits.push(media.channels === 1 ? "mono" : media.channels === 2 ? "stereo" : `${media.channels} ch`);
+  return bits.join(" · ");
+}
+
+// One sound plays at a time: starting another stops the first.
+const player = { audio: null, button: null, sha: null };
+
+function stopPlayer() {
+  if (player.audio) player.audio.pause();
+  if (player.button) {
+    player.button.textContent = "▶";
+    player.button.closest(".cell-fig")?.style.setProperty("--played", "0%");
+    player.button.classList.remove("playing");
+  }
+}
+
+async function togglePlay(button, sha) {
+  if (player.button === button && player.audio && !player.audio.paused) {
+    stopPlayer();
+    return;
+  }
+  stopPlayer();
+  button.textContent = "…";
+  try {
+    const url = await api.audioUrl(sha);
+    if (!player.audio) {
+      player.audio = new Audio();
+      player.audio.addEventListener("timeupdate", () => {
+        const d = player.audio.duration;
+        if (d && player.button) player.button.closest(".cell-fig")?.style.setProperty("--played", `${(100 * player.audio.currentTime) / d}%`);
+      });
+      player.audio.addEventListener("ended", stopPlayer);
+    }
+    player.button = button;
+    player.sha = sha;
+    player.audio.src = url;
+    await player.audio.play();
+    button.textContent = "■";
+    button.classList.add("playing");
+  } catch (err) {
+    button.textContent = "▶";
+    button.title = `Cannot play this sound here: ${err.message || err}`;
+    button.classList.add("broken");
+  }
+}
+
+function audioFigure(fig, entity, stateName, cell, link) {
+  fig.classList.add("audio-fig");
+  fig.innerHTML = `<div class="thumb audio"><button type="button" class="play" aria-label="Play ${esc(entity.name)} ${esc(stateName)}">▶</button></div>
+    <figcaption><strong>${esc(link ? entity.name : stateName)}</strong>
+    <span class="meta">${esc(link ? `${stateName} · ` : "")}${esc(audioMeta(cell.media))}</span></figcaption>`;
+  const button = fig.querySelector("button.play");
+  button.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    togglePlay(button, cell.sha256);
+  });
+  return fig;
+}
+
 function cellFigure(entity, stateName, cell, { link = false } = {}) {
   const fig = document.createElement("figure");
   fig.className = "cell-fig";
+  if (isAudioCell(stateName, cell)) return audioFigure(fig, entity, stateName, cell, link);
   const dims = cell.media?.width ? `${cell.media.width}×${cell.media.height}` : "";
   const frames = cell.media?.frames ? ` · ${cell.media.frames} frames` : "";
   fig.innerHTML = `<div class="thumb"><img alt="${esc(entity.name)} ${esc(stateName)}" /></div>

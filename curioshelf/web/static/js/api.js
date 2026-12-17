@@ -105,6 +105,24 @@ function blobUrl(sha) {
   return _blobs.get(sha);
 }
 
+const _audio = new Map();
+
+/** A URL the browser can play for a sound cell: a CAF comes back from the server as a WAV, anything else as stored. */
+function audioUrl(sha) {
+  if (!_audio.has(sha)) {
+    const headers = {};
+    const token = storedToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    _audio.set(
+      sha,
+      fetch(`${BASE}/blobs/${sha}?as=wav`, { headers })
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`blob ${r.status}`))))
+        .then((b) => URL.createObjectURL(b))
+    );
+  }
+  return _audio.get(sha);
+}
+
 function qs(params) {
   const parts = [];
   for (const [k, v] of Object.entries(params || {})) {
@@ -154,6 +172,7 @@ export const api = {
   changeset: (id) => request("GET", `/changesets/${encodeURIComponent(id)}`),
   /** A blob as an object URL (fetched with the token, so it works with token auth as well as mutual TLS). */
   blobUrl: (sha) => blobUrl(sha),
+  audioUrl: (sha) => audioUrl(sha),
   studioDo: (verb, params = {}) => request("POST", "/studio/do", { verb, params }),
   toolsList: (group) => request("GET", `/tools${qs({ group })}`),
   toolsExecute: (name, params = {}) =>

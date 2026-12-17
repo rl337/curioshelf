@@ -26,6 +26,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from curioshelf.assets.cas import FilesystemCas
+from curioshelf.assets.mediatype import caf_to_wav, sniff
 from curioshelf.importfmt import changesets as cs
 from curioshelf.kinds.repair import WRITE_LOCK
 from curioshelf.importfmt import dump_stream, import_stream
@@ -370,11 +371,14 @@ def head_blob(digest: str) -> Response:
 
 
 @router.get("/blobs/{digest}")
-def get_blob(digest: str) -> Response:
+def get_blob(digest: str, as_: str = Query("", alias="as")) -> Response:
+    """The blob as stored; with ``?as=wav`` a linear-PCM CAF comes back as a WAV so every browser can play it."""
     _, root = _open()
     data = _cas(root).get(_digest(digest))
     if data is None:
         raise HTTPException(404, "no such blob")
+    if as_ == "wav":
+        data = caf_to_wav(data) or data
     # the Studio shows blobs in <img>, which needs a real image type (SVG in particular); sandbox so a
     # blob opened directly can never run script
     return Response(
@@ -389,21 +393,4 @@ def get_blob(digest: str) -> Response:
 
 
 def _sniff(data: bytes) -> str:
-    head = data[:512].lstrip()
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    if data[:3] == b"GIF":
-        return "image/gif"
-    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in data[:2048]):
-        return "image/svg+xml"
-    if data[:4] == b"OggS":
-        return "audio/ogg"
-    if data[:3] == b"ID3" or data[:2] == b"\xff\xfb":
-        return "audio/mpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
-        return "audio/wav"
-    return "application/octet-stream"
+    return sniff(data)
